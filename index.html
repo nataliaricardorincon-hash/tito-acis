@@ -59,11 +59,11 @@ tbody tr.click{cursor:pointer}tbody tr.click:hover{background:#fff7f7}
 .dl{display:grid;grid-template-columns:150px 1fr;gap:6px 12px;font-size:13px;margin:10px 0}.dl dt{color:var(--mut);font-weight:600}.dl dd{margin:0}
 .ph{max-width:100%;max-height:240px;border-radius:8px;border:1px solid var(--line);margin-top:6px}
 .sec-t{font-size:12px;font-weight:800;color:var(--r2);text-transform:uppercase;letter-spacing:.5px;margin:18px 0 4px;border-bottom:1px solid var(--line);padding-bottom:4px}
-.qrg{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
+.qrg{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
 .qrc{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px;text-align:center;border-top:4px solid var(--r1);position:relative}
 .qrc .q{display:flex;justify-content:center;margin:10px 0}.qrc .n{font-weight:800;font-size:14px}.qrc .e{font-size:11px;color:var(--mut)}
 .qrc .u{font-size:10px;color:var(--mut);word-break:break-all;margin:6px 0}
-.qrc .tq{width:54px;height:62px;position:absolute;left:8px;top:8px}
+.qrow{display:flex;align-items:flex-end;justify-content:center;gap:6px;margin:10px 0}.qrow .q{margin:0}.qrc .tq{flex:0 0 auto;width:64px;height:73px}
 .center{text-align:center}
 .tito{display:block;margin:0 auto}
 .bubble{background:#eaf6fc;border:1px solid #bfe3f3;color:#1b5875;border-radius:14px;padding:10px 14px;font-size:13px;font-weight:600;position:relative;margin:6px 0 12px}
@@ -89,7 +89,7 @@ tbody tr.click{cursor:pointer}tbody tr.click:hover{background:#fff7f7}
   .qrg{grid-template-columns:1fr 1fr;gap:10mm}
   .qrc{break-inside:avoid;border:2px solid var(--r1);padding:8mm}
   .qrc .q img,.qrc .q canvas{width:55mm!important;height:55mm!important}
-  .qrc .tq{width:22mm;height:25mm}
+  .qrc .tq{width:24mm;height:28mm}.qrc .tq span,.qrc .tq img,.qrc .tq svg{width:24mm!important;height:28mm!important}
   .qrc .n{font-size:16pt}.qrc .e{font-size:10pt}
 }
 </style>
@@ -576,7 +576,7 @@ function vQR(){
   const cs=ST.cfg.centros.filter(c=>c.act);
   $('#main').innerHTML=`<div class="hero noprint" style="margin-bottom:12px">${tito('qr',70)}<div><h2>Códigos QR por centro de trabajo</h2><p class="sub" style="margin:0">Cada QR abre el formulario con el centro ya seleccionado. Descarga uno o imprime todos los afiches.</p></div>
    <div style="margin-left:auto"><button class="btn" id="pAll">Imprimir todos</button></div></div>
-   <div class="qrg">${cs.map(c=>`<div class="qrc"><span class="tq">${tito('qr',54,'')}</span><div class="n">${esc(c.n)}</div><div class="e">${esc(emp(c.e))}</div><div class="q" id="q-${c.c}"></div>
+   <div class="qrg">${cs.map(c=>`<div class="qrc"><div class="n">${esc(c.n)}</div><div class="e">${esc(emp(c.e))}</div><div class="qrow"><span class="tq">${tito('qr',64,'')}</span><div class="q" id="q-${c.c}"></div></div>
    <div style="font-weight:800;color:var(--r2)">¿Viste un acto o condición insegura?</div><div class="e">Escanea y repórtalo · puede ser anónimo</div><div class="u">${esc(baseUrl())}#reportar-${c.c}</div>
    <div class="noprint"><button class="btn sm sec" data-d="${c.c}">Descargar PNG</button> <a class="btn sm sec" href="#reportar-${c.c}" target="_blank">Probar</a></div></div>`).join('')}</div>`;
   cs.forEach(c=>{const el=$('#q-'+c.c);if(typeof QRCode!=='undefined')new QRCode(el,{text:baseUrl()+'#reportar-'+c.c,width:170,height:170,colorDark:'#4F0000',colorLight:'#ffffff',correctLevel:QRCode.CorrectLevel.M})});
