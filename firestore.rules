@@ -22,6 +22,10 @@ service cloud.firestore {
       return isAdmin() || (hasPerfil() && perfil().rol == 'gestor'
         && ('*' in perfil().centros || c in perfil().centros));
     }
+    function auditaCentro(c) {
+      return isAdmin() || (hasPerfil() && perfil().rol == 'auditor'
+        && ('*' in perfil().centros || c in perfil().centros));
+    }
     function reporte(rid) { return /databases/$(database)/documents/reportes/$(rid); }
 
     // Catálogo de centros, plazos y metas
@@ -50,7 +54,7 @@ service cloud.firestore {
         return ['id','seq','anio','mes','fecha','hora','centro','empresa','tipo','categoria','riesgo','area',
                 'descripcion','medida','reportante','vinculo','tieneFoto','tieneFotoCierre','responsable',
                 'fCompromiso','accion','estado','fCierre','cierreDesc','verificado','eficaz','motivoAnula',
-                'hist','creado','actualizado'];
+                'hist','creado','actualizado','revReporte','audCierre','reaperturas'];
       }
       function nuevoValido(d) {
         return d.keys().hasOnly(campos())
@@ -70,13 +74,23 @@ service cloud.firestore {
           && d.creado == request.time;
       }
 
+      function gestorKeys() {
+        return ['responsable','fCompromiso','accion','estado','fCierre','cierreDesc','verificado',
+                'eficaz','motivoAnula','hist','actualizado','tieneFotoCierre','audCierre'];
+      }
+      function cambios() { return request.resource.data.diff(resource.data).affectedKeys(); }
+
       allow create: if signedIn() && nuevoValido(request.resource.data);
       allow read: if veCentro(resource.data.centro);
-      allow update: if editaCentro(resource.data.centro)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(
-             ['responsable','fCompromiso','accion','estado','fCierre','cierreDesc','verificado',
-              'eficaz','motivoAnula','hist','actualizado','tieneFotoCierre'])
-        && request.resource.data.estado in ['Abierto','En gestión','Cerrado','Anulado'];
+      // Gestor del centro: gestiona y cierra; al cerrar solo puede dejar la auditoría en "Pendiente"
+      // Auditor / admin: además revisa el reporte, reclasifica y aprueba o rechaza el cierre
+      allow update: if request.resource.data.estado in ['Abierto','En gestión','Cerrado','Anulado']
+        && (
+          (editaCentro(resource.data.centro) && cambios().hasOnly(gestorKeys())
+            && (!cambios().hasAny(['audCierre']) || request.resource.data.audCierre.estado == 'Pendiente'))
+          || (auditaCentro(resource.data.centro)
+            && cambios().hasOnly(gestorKeys().concat(['revReporte','tipo','categoria','riesgo','reaperturas'])))
+        );
       allow delete: if isAdmin();
     }
 

@@ -222,6 +222,10 @@ const isAdmin=()=>ST.perfil&&ST.perfil.rol==='admin';
 const isGestor=()=>ST.perfil&&(ST.perfil.rol==='admin'||ST.perfil.rol==='gestor');
 const todos=()=>ST.perfil&&(isAdmin()||(ST.perfil.centros||[]).includes('*'));
 const misCentros=()=>todos()?ST.cfg.centros.map(c=>c.c):(ST.perfil.centros||[]);
+const isAuditor=()=>ST.perfil&&(ST.perfil.rol==='admin'||ST.perfil.rol==='auditor');
+const puedeAuditar=c=>isAdmin()||(ST.perfil&&ST.perfil.rol==='auditor'&&(todos()||(ST.perfil.centros||[]).includes(c)));
+const audSt=r=>(r.audCierre&&r.audCierre.estado)||'';
+function audBadge(r){const a=audSt(r);if(r.estado==='Cerrado')return a==='Aprobado'?'<span class="pill p-Cerrado">✔ Aprobado</span>':'<span class="pill p-En">⏳ Por auditar</span>';if(a==='Rechazado'&&r.estado!=='Anulado')return '<span class="pill p-Vencido">✖ Cierre rechazado</span>';if(r.revReporte)return '<span class="counter">✔ Revisado</span>';return '<span class="counter">—</span>'}
 const puedeEditar=c=>isAdmin()||(ST.perfil&&ST.perfil.rol==='gestor'&&(todos()||(ST.perfil.centros||[]).includes(c)));
 const cen=c=>(ST.cfg&&ST.cfg.centros.find(x=>x.c===c))||{c,n:c,e:'',t:0};
 function estado(r){if(r.estado==='Cerrado'||r.estado==='Anulado')return r.estado;if(r.fCompromiso&&r.fCompromiso<today())return'Vencido';return r.estado}
@@ -254,7 +258,7 @@ function invalidar(){ST.anioCargado=null;ST.resAnio=null}
 
 /* ===================== NAVEGACIÓN ===================== */
 function nav(){
-  const items=[];if(ST.perfil){items.push(['gestion','Gestión'],['dashboard','Dashboard']);if(isAdmin())items.push(['qr','Códigos QR'],['cierres','Cierres'],['config','Configuración'],['usuarios','Usuarios'])}
+  const items=[];if(ST.perfil){items.push(['gestion','Gestión'],['dashboard','Dashboard']);if(isAuditor())items.push(['auditoria','Auditoría']);if(isAdmin())items.push(['qr','Códigos QR'],['cierres','Cierres'],['config','Configuración'],['usuarios','Usuarios'])}
   const v=(location.hash.slice(1)||'').split('-')[0];
   $('#nav').innerHTML=items.map(([h,t])=>`<a href="#${h}" class="${v===h?'on':''}">${t}</a>`).join('')+
     (ST.perfil?`<span class="who">${esc(ST.perfil.nombre||ST.user.email)}</span><a id="salir">Salir</a>`:`<a href="#login" class="${v==='login'?'on':''}">Ingresar</a>`);
@@ -275,8 +279,9 @@ async function route(){
     if(ST.cfg&&isAdmin())await syncCatalogo();
     if(!ST.cfg){nav();return isAdmin()?vInit():($('#main').innerHTML=`<div class="card">El catálogo aún no está inicializado. Contacta a la administradora.</div>`)}
     if(['qr','config','usuarios','cierres'].includes(v)&&!isAdmin()){location.hash='#dashboard';return}
+    if(v==='auditoria'&&!isAuditor()){location.hash='#dashboard';return}
     nav();
-    ({gestion:vGestion,dashboard:vDashboard,qr:vQR,config:vConfig,usuarios:vUsuarios,cierres:vCierres}[v]||vDashboard)();
+    ({gestion:vGestion,dashboard:vDashboard,qr:vQR,config:vConfig,usuarios:vUsuarios,cierres:vCierres,auditoria:vAuditoria}[v]||vDashboard)();
   }catch(e){console.error(e);$('#main').innerHTML=`<div class="card center">${tito('alerta',90)}<h3>No se pudo cargar</h3><p class="sub">${esc(errMsg(e))}</p><button class="btn" onclick="location.reload()">Reintentar</button></div>`}
 }
 
@@ -415,17 +420,18 @@ function tabla(){
     if(q&&!(r.id+' '+r.descripcion+' '+r.responsable+' '+r.area+' '+r.categoria).toLowerCase().includes(q))return false;return true});
   const lim=gRows.slice(0,400);
   $('#gT').innerHTML=gRows.length?`<div class="counter" style="margin-bottom:6px">${gRows.length} reportes${gRows.length>400?' · mostrando 400 (usa filtros o exporta)':''}</div>
-  <table><thead><tr><th>ID</th><th>Fecha</th><th>Centro</th><th>Tipo</th><th>Categoría</th><th>Riesgo</th><th>Responsable</th><th>Compromiso</th><th>Días</th><th>Estado</th></tr></thead><tbody>
+  <table><thead><tr><th>ID</th><th>Fecha</th><th>Centro</th><th>Tipo</th><th>Categoría</th><th>Riesgo</th><th>Responsable</th><th>Compromiso</th><th>Días</th><th>Estado</th><th>Auditoría</th></tr></thead><tbody>
   ${lim.map(r=>{const e=estado(r);let d='';if(e==='Cerrado')d=`<span class="counter">${diff(r.fecha,r.fCierre)} d en cerrar</span>`;
     else if(e==='Vencido')d=`<span class="counter bad">${diff(r.fCompromiso,hoy)} d vencido</span>`;else if(e!=='Anulado')d=`<span class="counter">${diff(r.fecha,hoy)} d abierto</span>`;
     return`<tr class="click" data-id="${r.id}"><td><b>${r.id}</b>${r.tieneFoto?' 📷':''}</td><td>${fmt(r.fecha)}</td><td>${esc(cen(r.centro).n)}</td><td>${r.tipo}</td><td>${esc(r.categoria)}</td>
-    <td class="r-${r.riesgo}">${r.riesgo}</td><td>${esc(r.responsable)||'<span class="counter bad">Sin asignar</span>'}</td><td>${fmt(r.fCompromiso)}</td><td>${d}</td><td>${pill(e)}</td></tr>`}).join('')}
+    <td class="r-${r.riesgo}">${r.riesgo}</td><td>${esc(r.responsable)||'<span class="counter bad">Sin asignar</span>'}</td><td>${fmt(r.fCompromiso)}</td><td>${d}</td><td>${pill(e)}</td><td>${audBadge(r)}</td></tr>`}).join('')}
   </tbody></table>`:`<div class="center" style="padding:30px">${tito('gracias',80)}<p class="sub">No hay reportes con estos filtros.</p></div>`;
   $('#gT').querySelectorAll('tr.click').forEach(tr=>tr.onclick=()=>detalle(tr.dataset.id));
 }
 function csvDe(list){
-  const cols=[['id','ID'],['fecha','Fecha'],['hora','Hora'],['anio','Año'],['mes','Mes'],['empresaN','Empresa'],['centroN','Centro'],['tipo','Tipo'],['categoria','Categoría'],['riesgo','Riesgo'],['area','Lugar'],['descripcion','Descripción'],['medida','Medida inmediata'],['reportante','Reportante'],['vinculo','Vínculo'],['responsable','Responsable'],['fCompromiso','Fecha compromiso'],['accion','Acción'],['estadoV','Estado'],['fCierre','Fecha cierre'],['diasCierre','Días de cierre'],['oportuno','Cierre oportuno'],['cierreDesc','Evidencia de cierre'],['verificado','Verificado por'],['eficaz','Eficaz'],['motivoAnula','Motivo anulación'],['trazabilidad','Trazabilidad']];
+  const cols=[['id','ID'],['fecha','Fecha'],['hora','Hora'],['anio','Año'],['mes','Mes'],['empresaN','Empresa'],['centroN','Centro'],['tipo','Tipo'],['categoria','Categoría'],['riesgo','Riesgo'],['area','Lugar'],['descripcion','Descripción'],['medida','Medida inmediata'],['reportante','Reportante'],['vinculo','Vínculo'],['responsable','Responsable'],['fCompromiso','Fecha compromiso'],['accion','Acción'],['estadoV','Estado'],['fCierre','Fecha cierre'],['diasCierre','Días de cierre'],['oportuno','Cierre oportuno'],['cierreDesc','Evidencia de cierre'],['verificado','Verificado por'],['eficaz','Eficaz'],['motivoAnula','Motivo anulación'],['revR','Revisión del reporte'],['audC','Auditoría del cierre'],['audObs','Observación auditoría'],['reaperturas','Reaperturas'],['trazabilidad','Trazabilidad']];
   const rows=list.map(r=>({...r,empresaN:emp(r.empresa),centroN:cen(r.centro).n,estadoV:estado(r),diasCierre:r.estado==='Cerrado'?diff(r.fecha,r.fCierre):'',oportuno:r.estado==='Cerrado'?(r.fCierre<=r.fCompromiso?'Sí':'No'):'',
+    revR:r.revReporte?r.revReporte.estado:'',audC:audSt(r),audObs:[r.revReporte&&r.revReporte.obs,r.audCierre&&r.audCierre.obs].filter(Boolean).join(' | '),reaperturas:r.reaperturas||0,
     trazabilidad:(r.hist||[]).map(h=>`${h.f} ${h.t}${h.u?' ('+h.u+')':''}`).join(' | ')}));
   const cell=v=>'"'+String(v??'').replace(/"/g,'""').replace(/\r?\n/g,' ')+'"';
   return '﻿'+cols.map(c=>cell(c[1])).join(';')+'\n'+rows.map(r=>cols.map(c=>cell(r[c[0]])).join(';')).join('\n');
@@ -435,6 +441,7 @@ async function detalle(id){
   const r=ST.reportes.find(x=>x.id===id);if(!r)return;const c=cen(r.centro);const e=estado(r);const ed=puedeEditar(r.centro)&&r.estado!=='Anulado';
   const dis=ed?'':'disabled';
   $('#mbody').innerHTML=`<div class="mhead"><div><h2>${r.id}</h2><div>${pill(e)} <span class="r-${r.riesgo}">Riesgo ${r.riesgo}</span></div></div><button class="x" id="mx">×</button></div>
+   ${audInfo(r)}
    <div class="sec-t">1 · Reporte</div>
    <dl class="dl"><dt>Centro / empresa</dt><dd>${esc(c.n)} · ${esc(emp(r.empresa))}</dd><dt>Fecha y hora</dt><dd>${fmt(r.fecha)} ${r.hora}</dd>
    <dt>Tipo / categoría</dt><dd>${r.tipo} inseguro(a) · ${esc(r.categoria)}</dd><dt>Lugar</dt><dd>${esc(r.area)}</dd><dt>Descripción</dt><dd>${esc(r.descripcion)}</dd>
@@ -471,6 +478,7 @@ async function detalle(id){
     $('#ms').disabled=true;
     const upd={responsable:$('#dR').value.trim(),fCompromiso:$('#dF').value,accion:$('#dA').value.trim(),estado:ne,
       motivoAnula:ne==='Anulado'?$('#dMA').value.trim():'',fCierre:'',verificado:r.verificado||'',eficaz:r.eficaz||'',cierreDesc:r.cierreDesc||''};
+    if(ne==='Cerrado'&&r.estado!=='Cerrado')upd.audCierre={estado:'Pendiente'};
     if(ne==='Cerrado'){upd.fCierre=$('#dFC').value||today();upd.verificado=$('#dV').value.trim();upd.eficaz=$('#dEf').value;upd.cierreDesc=$('#dCD').value.trim()}
     const ch=[];if(r.responsable!==upd.responsable)ch.push('Responsable: '+upd.responsable);if(r.fCompromiso!==upd.fCompromiso)ch.push('Compromiso: '+fmt(upd.fCompromiso));
     if(r.estado!==ne)ch.push('Estado: '+ne);if(r.accion!==upd.accion)ch.push('Acción actualizada');if(!ch.length)ch.push('Actualización');
@@ -491,14 +499,15 @@ async function detalle(id){
 let df={anio:today().slice(0,4),mes:'',empresa:'',centro:''};const CH={};
 function agg(rs){const m={};
   rs.forEach(r=>{if(r.estado==='Anulado')return;const k=r.anio+'|'+r.mes+'|'+r.centro+'|'+r.empresa;
-    const o=m[k]||(m[k]={anio:r.anio,mes:r.mes,centro:r.centro,empresa:r.empresa||'',n:0,actos:0,cond:0,cer:0,op:0,dias:0,efiSi:0,efiEval:0,ven:0,alto:0,cats:{},tr:{}});
+    const o=m[k]||(m[k]={anio:r.anio,mes:r.mes,centro:r.centro,empresa:r.empresa||'',n:0,actos:0,cond:0,cer:0,op:0,dias:0,efiSi:0,efiEval:0,ven:0,alto:0,aprob:0,reap:0,rev:0,cats:{},tr:{}});
+    o.reap+=r.reaperturas||0;if(r.revReporte)o.rev++;if(r.estado==='Cerrado'&&audSt(r)==='Aprobado')o.aprob++;
     o.n++;if(r.tipo==='Acto')o.actos++;else o.cond++;
     o.cats[r.categoria]=(o.cats[r.categoria]||0)+1;const t=r.tipo+'|'+r.riesgo;o.tr[t]=(o.tr[t]||0)+1;
     if(r.estado==='Cerrado'){o.cer++;if(r.fCierre<=r.fCompromiso)o.op++;o.dias+=diff(r.fecha,r.fCierre);if(r.eficaz){o.efiEval++;if(r.eficaz==='Sí')o.efiSi++}}
     else{if(estado(r)==='Vencido')o.ven++;if(r.riesgo==='Alto')o.alto++}});
   return Object.values(m)}
-function stats(rows){const s={n:0,actos:0,cond:0,cer:0,op:0,dias:0,efiSi:0,efiEval:0,ven:0,alto:0};rows.forEach(r=>{for(const k in s)s[k]+=r[k]||0});
-  s.ab=s.n-s.cer;s.pc=pct(s.cer,s.n);s.po=pct(s.op,s.cer);s.prom=s.cer?Math.round(s.dias/s.cer*10)/10:null;s.efi=pct(s.efiSi,s.efiEval);return s}
+function stats(rows){const s={n:0,actos:0,cond:0,cer:0,op:0,dias:0,efiSi:0,efiEval:0,ven:0,alto:0,aprob:0,reap:0,rev:0};rows.forEach(r=>{for(const k in s)s[k]+=r[k]||0});
+  s.ab=s.n-s.cer;s.pc=pct(s.cer,s.n);s.po=pct(s.op,s.cer);s.prom=s.cer?Math.round(s.dias/s.cer*10)/10:null;s.efi=pct(s.efiSi,s.efiEval);s.pa=pct(s.aprob,s.cer);s.prev=pct(s.rev,s.n);return s}
 function sumMap(rows,k){const o={};rows.forEach(r=>{for(const x in (r[k]||{}))o[x]=(o[x]||0)+r[k][x]});return o}
 function kpi(l,v,s,col){return`<div class="kpi" style="${col?'border-top-color:'+col:''}"><div class="l">${l}</div><div class="v" style="${col?'color:'+col:''}">${v}</div><div class="s">${s}</div></div>`}
 async function vDashboard(force){
@@ -531,6 +540,8 @@ async function vDashboard(force){
    ${kpi('Días promedio de cierre',s.prom??'—','Del reporte al cierre')}
    ${kpi('Índice de reporte',trab?(Math.round(s.n/trab*1000)/10):'—',trab?`Reportes × 100 trabajadores · ${trab} trab.`:'Registra trabajadores en Configuración')}
    ${kpi('% Eficacia',s.efi==null?'—':s.efi+'%','Cierres verificados eficaces')}
+   ${kpi('% Cierres aprobados en auditoría',s.pa==null?'—':s.pa+'%',`${s.aprob} de ${s.cer} cierres · ${s.cer-s.aprob} por auditar`,s.pa==null?'#ccc':s.pa>=MT.cierre?'var(--ok)':s.pa>=70?'var(--warn)':'var(--bad)')}
+   ${kpi('Reaperturas por auditoría',s.reap,'Cierres rechazados y devueltos al centro',s.reap?'var(--warn)':'var(--ok)')}
   </div>
   <div class="grid g2" style="margin-top:14px">
    <div class="card"><h3>Tendencia mensual ${df.anio}</h3><div class="ch"><canvas id="c1"></canvas></div></div>
@@ -541,6 +552,7 @@ async function vDashboard(force){
   <div class="card" style="margin-top:14px"><h3>Indicadores por centro de trabajo</h3><div class="tw" id="rank"></div></div>
   <div class="card" style="margin-top:14px"><h3>Ficha de indicadores</h3><div class="note">
    <b>% Gestión de cierre</b> = ACIS cerrados ÷ ACIS reportados en el periodo × 100 · meta ≥ ${MT.cierre}%.<br>
+   <b>% Cierres aprobados en auditoría</b> = cierres aprobados por HSEQ corporativo ÷ ACIS cerrados × 100. <b>Reaperturas</b> = cierres rechazados en auditoría y devueltos al centro.<br>
    <b>% Cierre oportuno</b> = ACIS cerrados en o antes de la fecha compromiso ÷ ACIS cerrados × 100 · meta ≥ ${MT.oportuno}%.<br>
    <b>Abiertos vencidos</b> = ACIS no cerrados con fecha compromiso anterior a hoy.<br>
    <b>Plazos de cierre según riesgo</b>: Alto ${P().Alto} · Medio ${P().Medio} · Bajo ${P().Bajo} días calendario.<br>
@@ -673,7 +685,7 @@ async function vCierres(){
     <div style="flex:2"><label>Periodo a cerrar</label><select id="kT"></select></div>
     <div><label>&nbsp;</label><button class="btn" id="kP">Preparar cierre</button></div></div>
    <div class="row" style="margin-top:6px"><div><label>Frecuencia habitual de cierre (define avisos y sugerencia)</label><select id="kFH">${Object.entries(FRECUENCIAS).map(([k,v])=>`<option value="${k}" ${k===freqCfg()?'selected':''}>${v}</option>`).join('')}</select></div><div><label>&nbsp;</label><button class="btn sec" id="kFS">Guardar frecuencia</button></div></div>
-   <p class="note">Se incluyen todos los reportes <b>cerrados o anulados</b> con fecha de reporte hasta el corte (también los de periodos anteriores que se cerraron tarde). Solo se pueden cerrar periodos ya terminados. Los abiertos y en gestión no se tocan.</p>
+   <p class="note">Se incluyen los reportes <b>anulados</b> y los <b>cerrados con auditoría aprobada</b> con fecha de reporte hasta el corte (también los de periodos anteriores que se cerraron tarde). Solo se pueden cerrar periodos ya terminados. Los abiertos y en gestión no se tocan.</p>
    <div id="kBox"></div></div>
   <div class="card" style="margin-top:14px"><h3>Historial de cierres</h3><div class="tw"><table><thead><tr><th>Periodo</th><th>Fecha</th><th>Realizado por</th><th>Reportes</th><th>Fotos</th><th>Estado</th><th></th></tr></thead><tbody>
    ${cs.map(c=>`<tr><td><b>${esc(c.label)}</b></td><td>${fmt(c.fecha)}</td><td>${esc(c.usuario)}</td><td>${c.reportes}</td><td>${c.fotos}</td><td>${c.estado==='completado'?pill('Cerrado').replace('Cerrado','Completado'):pill('Vencido').replace('Vencido','Sin terminar')}</td>
@@ -692,12 +704,13 @@ async function vCierres(){
 async function preparar(fin,label){
   const box=$('#kBox');box.innerHTML='<div class="loading">Buscando reportes…</div>';
   try{
-    const s=await getDocs(query(collection(db,'reportes'),where('estado','in',['Cerrado','Anulado'])));const rs=[];s.forEach(d=>{const r=d.data();if(r.fecha<=fin)rs.push(r)});
+    const s=await getDocs(query(collection(db,'reportes'),where('estado','in',['Cerrado','Anulado'])));const rs=[];let sinAud=0;s.forEach(d=>{const r=d.data();if(r.fecha<=fin){if(r.estado==='Anulado'||audSt(r)==='Aprobado')rs.push(r);else sinAud++}});
     rs.sort((a,b)=>a.id.localeCompare(b.id));
     const nf=rs.reduce((a,r)=>a+(r.tieneFoto?1:0)+(r.tieneFotoCierre?1:0),0);
-    if(!rs.length){box.innerHTML=`<div class="center" style="padding:20px">${tito('gracias',70)}<p class="sub">No hay reportes cerrados o anulados hasta el ${fmt(fin)}. Nada que archivar.</p></div>`;return}
+    if(!rs.length){box.innerHTML=`<div class="center" style="padding:20px">${tito('gracias',70)}<p class="sub">No hay reportes anulados ni cerrados con auditoría aprobada hasta el ${fmt(fin)}${sinAud?` (${sinAud} cerrados esperan auditoría)`:''}. Nada que archivar.</p></div>`;return}
     const cer=rs.filter(r=>r.estado==='Cerrado').length;
     box.innerHTML=`<div class="sec-t">Cierre ${esc(label)}</div>
+     ${sinAud?`<p class="counter bad">${sinAud} reportes cerrados aún no tienen auditoría aprobada: quedan en la base hasta auditarlos.</p>`:''}
      <p><b>${rs.length}</b> reportes a archivar (${cer} cerrados · ${rs.length-cer} anulados) · <b>${nf}</b> fotos.</p>
      <p><b>Paso 1.</b> Descarga el respaldo y guárdalo en la carpeta HSEQ de SharePoint (retención según la tabla del CQ-P-01).</p>
      <button class="btn" id="kZ">Descargar respaldo ZIP</button> <span class="counter" id="kZs"></span>
@@ -740,6 +753,129 @@ async function borrar(cid,ids,fotos,prog){
   await updateDoc(doc(db,'cierres',cid),{estado:'completado',terminado:serverTimestamp()});
 }
 
+/* ===================== AUDITORÍA =====================
+   HSEQ corporativo / auditores: 1) revisión de calidad de cada reporte
+   2) verificación de la evidencia de cada cierre (aprobar o rechazar y devolver al centro) */
+function audInfo(r){const out=[];
+  if(r.audCierre&&r.audCierre.estado==='Rechazado'&&r.estado!=='Cerrado'&&r.estado!=='Anulado')out.push(`<div class="card" style="border-left:5px solid var(--bad);margin:10px 0;padding:10px 12px"><b style="color:var(--bad)">✖ Cierre rechazado en auditoría</b> · ${esc(r.audCierre.por)} · ${fmt(r.audCierre.fecha)}<br><span class="note" style="font-size:13px">${esc(r.audCierre.obs)}</span><br><span class="counter">Corrige la acción o la evidencia y vuelve a cerrarlo antes del ${fmt(r.fCompromiso)}.</span></div>`);
+  else if(r.audCierre&&r.audCierre.estado==='Aprobado')out.push(`<div class="note" style="margin:8px 0">✔ Cierre aprobado en auditoría por ${esc(r.audCierre.por)} · ${fmt(r.audCierre.fecha)}${r.audCierre.obs?' · '+esc(r.audCierre.obs):''}</div>`);
+  if(r.revReporte)out.push(`<div class="note" style="margin:4px 0">Revisión del reporte: <b>${esc(r.revReporte.estado)}</b> · ${esc(r.revReporte.por)} · ${fmt(r.revReporte.fecha)}${r.revReporte.obs?' · '+esc(r.revReporte.obs):''}</div>`);
+  return out.join('')}
+let af={anio:today().slice(0,4),empresa:'',centro:'',tab:'cie'};
+async function vAuditoria(force){
+  $('#main').innerHTML=`<div class="loading">${tito('gestion',80)}<br>Cargando reportes para auditar…</div>`;
+  await loadReportes(af.anio,force);
+  const o=(arr,sel)=>arr.map(([v,t])=>`<option value="${v}" ${v===sel?'selected':''}>${esc(t)}</option>`).join('');
+  const anios=[];for(let y=+today().slice(0,4);y>=2026;y--)anios.push(String(y));
+  const mine=misCentros();const cs=ST.cfg.centros.filter(c=>mine.includes(c.c)&&(!af.empresa||c.e===af.empresa));
+  const base=ST.reportes.filter(r=>(!af.empresa||r.empresa===af.empresa)&&(!af.centro||r.centro===af.centro)&&puedeAuditar(r.centro));
+  const porRev=base.filter(r=>!r.revReporte&&r.estado!=='Anulado');
+  const porCie=base.filter(r=>r.estado==='Cerrado'&&audSt(r)!=='Aprobado');
+  const hist=base.filter(r=>r.revReporte||(r.audCierre&&r.audCierre.estado&&r.audCierre.estado!=='Pendiente')).sort((a,b)=>audFecha(b)<audFecha(a)?-1:1);
+  const noAn=base.filter(r=>r.estado!=='Anulado'||r.revReporte);
+  const rev=base.filter(r=>r.revReporte).length,cer=base.filter(r=>r.estado==='Cerrado').length,apr=base.filter(r=>r.estado==='Cerrado'&&audSt(r)==='Aprobado').length;
+  const reap=base.reduce((a,r)=>a+(r.reaperturas||0),0);
+  const dAud=base.filter(r=>r.estado==='Cerrado'&&audSt(r)==='Aprobado'&&r.fCierre&&r.audCierre.fecha).map(r=>diff(r.fCierre,r.audCierre.fecha));
+  const pRev=pct(rev,noAn.length),pApr=pct(apr,apr+reap);
+  $('#main').innerHTML=`<div class="hero" style="margin-bottom:12px">${tito(porCie.length?'alerta':'gestion',70)}<div><h2>Auditoría y revisión</h2><p class="sub" style="margin:0">Revisa la calidad de lo que reportan los centros y verifica la evidencia de cada cierre. Un cierre rechazado vuelve al centro como <b>En gestión</b> con tu observación y una nueva fecha compromiso.</p></div></div>
+  <div class="card noprint" style="margin-bottom:14px"><div class="filters" style="margin:0">
+   <div style="max-width:110px"><label>Año</label><select id="aA">${o(anios.map(a=>[a,a]),af.anio)}</select></div>
+   ${todos()?`<div><label>Empresa</label><select id="aEm"><option value="">Todas</option>${o(EMPRESAS.map(e=>[e.c,e.n]),af.empresa)}</select></div>`:''}
+   <div><label>Centro</label><select id="aC"><option value="">Todos</option>${o(cs.map(c=>[c.c,c.n]),af.centro)}</select></div>
+   <div style="flex:0"><button class="btn sec sm" id="aR">↻</button></div></div></div>
+  <div class="grid kpis">
+   ${kpi('Cierres por auditar',porCie.length,'Cerrados por el centro sin verificar',porCie.length?'var(--warn)':'var(--ok)')}
+   ${kpi('Reportes por revisar',porRev.length,'Sin revisión de calidad')}
+   ${kpi('% Reportes revisados',pRev==null?'—':pRev+'%',`${rev} de ${noAn.length} reportes`,sem(pRev))}
+   ${kpi('% Aprobación de cierres',pApr==null?'—':pApr+'%',`Aprobaciones ÷ (aprobaciones + rechazos) · ${apr} aprob. · ${reap} rech.`,sem(pApr))}
+   ${kpi('Reaperturas',reap,'Cierres devueltos al centro',reap?'var(--warn)':'var(--ok)')}
+   ${kpi('Días cierre → auditoría',dAud.length?Math.round(dAud.reduce((a,b)=>a+b,0)/dAud.length*10)/10:'—','Promedio para verificar un cierre')}
+  </div>
+  <div class="card" style="margin-top:14px">
+   <div class="seg noprint" id="aTabs" style="margin-bottom:12px">
+    <button type="button" data-t="cie">Cierres por auditar (${porCie.length})</button><button type="button" data-t="rev">Reportes por revisar (${porRev.length})</button><button type="button" data-t="his">Historial (${hist.length})</button><button type="button" data-t="cen">Por centro</button></div>
+   <div class="tw" id="aT"></div></div>
+  <p class="note">Los cierres de la base (pestaña Cierres) solo archivan reportes con auditoría aprobada o anulados; los cerrados sin auditar se quedan hasta revisarlos.</p>`;
+  $('#aA').onchange=()=>{af.anio=$('#aA').value;vAuditoria()};$('#aR').onclick=()=>vAuditoria(true);
+  if($('#aEm'))$('#aEm').onchange=()=>{af.empresa=$('#aEm').value;af.centro='';vAuditoria()};
+  $('#aC').onchange=()=>{af.centro=$('#aC').value;vAuditoria()};
+  const draw=()=>{$('#aTabs').querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.t===af.tab));
+    const row=(r,extra)=>`<tr class="click" data-id="${r.id}"><td><b>${r.id}</b>${r.tieneFoto?' 📷':''}</td><td>${esc(cen(r.centro).n)}</td><td>${r.tipo}</td><td>${esc(r.categoria)}</td><td class="r-${r.riesgo}">${r.riesgo}</td>${extra}</tr>`;
+    let h='';
+    if(af.tab==='cie')h=porCie.length?`<table><thead><tr><th>ID</th><th>Centro</th><th>Tipo</th><th>Categoría</th><th>Riesgo</th><th>Cerrado</th><th>Verificó (centro)</th><th>Evidencia</th><th>Espera</th></tr></thead><tbody>${porCie.sort((a,b)=>a.fCierre<b.fCierre?-1:1).map(r=>row(r,`<td>${fmt(r.fCierre)}</td><td>${esc(r.verificado)}</td><td>${r.tieneFotoCierre?'📷 ':''}${esc((r.cierreDesc||'').slice(0,60))}</td><td><span class="counter ${diff(r.fCierre,today())>7?'bad':''}">${diff(r.fCierre,today())} d</span></td>`)).join('')}</tbody></table>`:`<div class="center" style="padding:24px">${tito('gracias',70)}<p class="sub">No hay cierres pendientes de auditoría.</p></div>`;
+    else if(af.tab==='rev')h=porRev.length?`<table><thead><tr><th>ID</th><th>Centro</th><th>Tipo</th><th>Categoría</th><th>Riesgo</th><th>Fecha</th><th>Descripción</th><th>Estado</th></tr></thead><tbody>${porRev.map(r=>row(r,`<td>${fmt(r.fecha)}</td><td>${esc((r.descripcion||'').slice(0,70))}</td><td>${pill(estado(r))}</td>`)).join('')}</tbody></table>`:`<div class="center" style="padding:24px">${tito('gracias',70)}<p class="sub">Todos los reportes están revisados.</p></div>`;
+    else if(af.tab==='his')h=hist.length?`<table><thead><tr><th>ID</th><th>Centro</th><th>Tipo</th><th>Categoría</th><th>Riesgo</th><th>Revisión reporte</th><th>Auditoría cierre</th><th>Reaperturas</th><th>Auditor</th></tr></thead><tbody>${hist.slice(0,400).map(r=>row(r,`<td>${r.revReporte?esc(r.revReporte.estado):'—'}</td><td>${audBadge(r)}</td><td>${r.reaperturas||0}</td><td class="note">${esc((r.audCierre&&r.audCierre.por)||(r.revReporte&&r.revReporte.por)||'')}</td>`)).join('')}</tbody></table>`:'<p class="sub">Aún no hay auditorías registradas.</p>';
+    else{const rk=cs.map(c=>{const b=base.filter(r=>r.centro===c.c),na=b.filter(r=>r.estado!=='Anulado'||r.revReporte);const rv=b.filter(r=>r.revReporte).length,ce=b.filter(r=>r.estado==='Cerrado').length,ap=b.filter(r=>r.estado==='Cerrado'&&audSt(r)==='Aprobado').length,re=b.reduce((a,r)=>a+(r.reaperturas||0),0);return{c,n:na.length,rv,ce,ap,pe:ce-ap,re,pr:pct(rv,na.length),pa:pct(ap,ap+re)}}).filter(x=>x.n);
+      h=rk.length?`<table><thead><tr><th>Centro</th><th>Reportes</th><th>Revisados</th><th>% revisados</th><th>Cerrados</th><th>Aprobados</th><th>Por auditar</th><th>Reaperturas</th><th>% aprobación</th></tr></thead><tbody>${rk.map(x=>`<tr><td><span class="sem" style="background:${sem(x.pa)}"></span><b>${esc(x.c.n)}</b></td><td>${x.n}</td><td>${x.rv}</td><td>${x.pr==null?'—':x.pr+'%'}</td><td>${x.ce}</td><td>${x.ap}</td><td style="${x.pe?'color:var(--warn);font-weight:700':''}">${x.pe}</td><td>${x.re}</td><td><b>${x.pa==null?'—':x.pa+'%'}</b></td></tr>`).join('')}</tbody></table>`:'<p class="sub">Sin datos para este filtro.</p>'}
+    $('#aT').innerHTML=h;
+    $('#aT').querySelectorAll('tr.click').forEach(tr=>tr.onclick=()=>{const r=ST.reportes.find(x=>x.id===tr.dataset.id);if(!r)return;(r.estado==='Cerrado'&&audSt(r)!=='Aprobado'?auditarCierre:auditarReporte)(r)});
+  };
+  $('#aTabs').querySelectorAll('button').forEach(b=>b.onclick=()=>{af.tab=b.dataset.t;draw()});draw();
+}
+const audFecha=r=>(r.audCierre&&r.audCierre.fecha)||(r.revReporte&&r.revReporte.fecha)||'';
+function fichaReporte(r){const c=cen(r.centro);return `<dl class="dl"><dt>Centro / empresa</dt><dd>${esc(c.n)} · ${esc(emp(r.empresa))}</dd><dt>Fecha y hora</dt><dd>${fmt(r.fecha)} ${r.hora}</dd>
+   <dt>Tipo / categoría</dt><dd>${r.tipo} inseguro(a) · ${esc(r.categoria)}</dd><dt>Riesgo</dt><dd class="r-${r.riesgo}">${r.riesgo}</dd><dt>Lugar</dt><dd>${esc(r.area)}</dd><dt>Descripción</dt><dd>${esc(r.descripcion)}</dd>
+   <dt>Medida inmediata</dt><dd>${esc(r.medida)||'—'}</dd><dt>Reportante</dt><dd>${esc(r.reportante)} (${esc(r.vinculo)})</dd></dl><div id="fR"></div>`}
+async function fotoEn(id,sfx,el){try{const s=await getDoc(doc(db,'fotos',id+sfx));if(s.exists()&&$(el))$(el).innerHTML=`<img class="ph" src="${s.data().data}" alt="Foto">`}catch(e){}}
+const yo=()=>ST.perfil.nombre||ST.user.email;
+function auditarReporte(r){
+  const ed=puedeAuditar(r.centro)&&r.estado!=='Anulado';
+  $('#mbody').innerHTML=`<div class="mhead"><div><h2>${r.id}</h2><div>${pill(estado(r))} ${audBadge(r)}</div></div><button class="x" id="mx">×</button></div>
+   ${audInfo(r)}<div class="sec-t">Reporte</div>${fichaReporte(r)}
+   ${ed?`<div class="sec-t">Revisión de calidad del reporte</div>
+   <div class="opts" id="rvO"><button type="button" class="opt" data-v="Válido"><div class="ot">✔ Válido</div><div class="od">Bien descrito y bien clasificado.</div></button>
+   <button type="button" class="opt" data-v="Reclasificado"><div class="ot">✎ Reclasificar</div><div class="od">Es válido, pero el tipo, la categoría o el nivel de riesgo no corresponden.</div></button>
+   <button type="button" class="opt" data-v="No válido"><div class="ot">✖ No válido</div><div class="od">No es un acto ni una condición insegura, está duplicado o es una prueba. Se anula.</div></button></div>
+   <div id="rvC" class="hidden"><div class="row"><div><label>Tipo</label><select id="rvT">${['Acto','Condición'].map(x=>`<option ${x===r.tipo?'selected':''}>${x}</option>`).join('')}</select></div>
+    <div><label>Categoría</label><select id="rvK">${CATS.map(x=>`<option ${x===r.categoria?'selected':''}>${x}</option>`).join('')}</select></div>
+    <div><label>Riesgo</label><select id="rvR">${['Alto','Medio','Bajo'].map(x=>`<option ${x===r.riesgo?'selected':''}>${x}</option>`).join('')}</select></div></div>
+    <div class="note">Si cambias el riesgo de un reporte no cerrado, la fecha compromiso se recalcula con el plazo del nuevo nivel.</div></div>
+   <label>Observación del auditor <span id="rvReq" class="counter"></span></label><textarea id="rvObs" placeholder="Ej.: la descripción no permite ubicar el peligro; se reclasifica a riesgo alto por exposición a caída de carga"></textarea>
+   <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn sec" id="mc">Cancelar</button><button class="btn" id="ms">Guardar revisión</button></div>`:`<div style="text-align:right;margin-top:14px"><button class="btn sec" id="mc">Cerrar</button></div>`}`;
+  $('#modal').classList.add('on');const close=()=>$('#modal').classList.remove('on');$('#mx').onclick=close;$('#mc').onclick=close;
+  if(r.tieneFoto)fotoEn(r.id,'_r','#fR');if(!ed)return;
+  let dec='';$('#rvO').querySelectorAll('button').forEach(b=>b.onclick=()=>{dec=b.dataset.v;$('#rvO').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));$('#rvC').classList.toggle('hidden',dec!=='Reclasificado');$('#rvReq').textContent=dec==='Válido'?'(opcional)':'(obligatoria)'});
+  $('#ms').onclick=async()=>{const obs=$('#rvObs').value.trim();if(!dec)return toast('Elige el resultado de la revisión');if(dec!=='Válido'&&obs.length<5)return toast('Escribe la observación');
+    const upd={revReporte:{estado:dec,por:yo(),fecha:today(),obs}};const ch=['Revisión de auditoría: '+dec];
+    if(dec==='Reclasificado'){const t=$('#rvT').value,k=$('#rvK').value,rg=$('#rvR').value;
+      if(t===r.tipo&&k===r.categoria&&rg===r.riesgo)return toast('No cambiaste la clasificación: usa «Válido»');
+      if(t!==r.tipo){upd.tipo=t;ch.push('Tipo: '+t)}if(k!==r.categoria){upd.categoria=k;ch.push('Categoría: '+k)}
+      if(rg!==r.riesgo){upd.riesgo=rg;ch.push('Riesgo: '+rg);if(r.estado!=='Cerrado'){upd.fCompromiso=addDays(r.fecha,ST.cfg.plazos[rg]);ch.push('Compromiso: '+fmt(upd.fCompromiso))}}}
+    if(dec==='No válido'){upd.estado='Anulado';upd.motivoAnula='Auditoría: '+obs;ch.push('Anulado')}
+    await guardarAud(r,upd,ch,close)};
+}
+function auditarCierre(r){
+  const ed=puedeAuditar(r.centro);const nf=addDays(today(),ST.cfg.plazos[r.riesgo]||10);
+  $('#mbody').innerHTML=`<div class="mhead"><div><h2>${r.id}</h2><div>${pill('Cerrado')} ${audBadge(r)} ${r.reaperturas?`<span class="counter bad">${r.reaperturas} reapertura(s)</span>`:''}</div></div><button class="x" id="mx">×</button></div>
+   <div class="sec-t">Reporte</div>${fichaReporte(r)}
+   <div class="sec-t">Gestión y cierre del centro</div>
+   <dl class="dl"><dt>Responsable</dt><dd>${esc(r.responsable)}</dd><dt>Acción</dt><dd>${esc(r.accion)||'<span class="counter bad">Sin acción registrada</span>'}</dd>
+   <dt>Compromiso / cierre</dt><dd>${fmt(r.fCompromiso)} → ${fmt(r.fCierre)} ${r.fCierre<=r.fCompromiso?'<span class="counter">a tiempo</span>':'<span class="counter bad">fuera de plazo</span>'}</dd>
+   <dt>Evidencia</dt><dd>${esc(r.cierreDesc)}</dd><dt>Verificó (centro)</dt><dd>${esc(r.verificado)} · eficaz: ${esc(r.eficaz)||'—'}</dd></dl>
+   <div id="fC">${r.tieneFotoCierre?'<div class="note">Cargando evidencia…</div>':'<div class="counter bad">El cierre no tiene foto de evidencia.</div>'}</div>
+   ${audInfo(r)}
+   ${ed?`<div class="sec-t">Auditoría del cierre</div>
+   <div class="note" style="margin-bottom:6px">Verifica que la acción elimine o controle el peligro reportado, que la evidencia lo demuestre y que el riesgo esté bien clasificado.</div>
+   <div class="opts" id="acO"><button type="button" class="opt" data-v="Aprobado"><div class="ot">✔ Aprobar cierre</div><div class="od">La acción y la evidencia son suficientes.</div></button>
+   <button type="button" class="opt" data-v="Rechazado"><div class="ot">✖ Rechazar y devolver al centro</div><div class="od">La acción no controla el peligro o la evidencia no lo demuestra. Vuelve a «En gestión».</div></button></div>
+   <div id="acN" class="hidden"><label>Nueva fecha compromiso para el centro</label><input type="date" id="acF" value="${nf}" min="${today()}"></div>
+   <label>Observación del auditor <span id="acReq" class="counter"></span></label><textarea id="acObs" placeholder="Ej.: la foto no muestra la guarda instalada; anexar evidencia del equipo intervenido"></textarea>
+   <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn sec" id="mc">Cancelar</button><button class="btn" id="ms">Guardar auditoría</button></div>`:`<div style="text-align:right;margin-top:14px"><button class="btn sec" id="mc">Cerrar</button></div>`}`;
+  $('#modal').classList.add('on');const close=()=>$('#modal').classList.remove('on');$('#mx').onclick=close;$('#mc').onclick=close;
+  if(r.tieneFoto)fotoEn(r.id,'_r','#fR');if(r.tieneFotoCierre)fotoEn(r.id,'_c','#fC');if(!ed)return;
+  let dec='';$('#acO').querySelectorAll('button').forEach(b=>b.onclick=()=>{dec=b.dataset.v;$('#acO').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));$('#acN').classList.toggle('hidden',dec!=='Rechazado');$('#acReq').textContent=dec==='Aprobado'?'(opcional)':'(obligatoria)'});
+  $('#ms').onclick=async()=>{const obs=$('#acObs').value.trim();if(!dec)return toast('Elige aprobar o rechazar');
+    const upd={audCierre:{estado:dec,por:yo(),fecha:today(),obs}};let ch;
+    if(dec==='Rechazado'){if(obs.length<5)return toast('Explica por qué se rechaza');const f=$('#acF').value;if(!f||f<today())return toast('Define una fecha compromiso desde hoy');
+      Object.assign(upd,{estado:'En gestión',fCierre:'',fCompromiso:f,reaperturas:(r.reaperturas||0)+1});ch=['Auditoría: cierre rechazado','Reabierto · compromiso '+fmt(f)];}
+    else ch=['Auditoría: cierre aprobado'];
+    if(!r.revReporte)upd.revReporte={estado:'Válido',por:yo(),fecha:today(),obs:'Revisado en la auditoría del cierre'};
+    await guardarAud(r,upd,ch,close)};
+}
+async function guardarAud(r,upd,ch,close){$('#ms').disabled=true;const h={f:today(),t:ch.join(' · '),u:yo()};
+  try{await updateDoc(doc(db,'reportes',r.id),{...upd,hist:arrayUnion(h),actualizado:serverTimestamp()});Object.assign(r,upd);r.hist=[...(r.hist||[]),h];close();toast('Auditoría guardada');vAuditoria()}
+  catch(e){console.error(e);toast(errMsg(e));$('#ms').disabled=false}}
+
 /* ===================== CONFIGURACIÓN ===================== */
 function vConfig(){
   const C=ST.cfg;
@@ -772,9 +908,9 @@ async function vUsuarios(){
   const s=await getDocs(collection(db,'usuarios'));const us=[];s.forEach(d=>us.push({uid:d.id,...d.data()}));us.sort((a,b)=>(a.nombre||'').localeCompare(b.nombre||''));
   const chips=(sel,id)=>`<div class="chips" id="${id}"><label><input type="checkbox" value="*" ${sel.includes('*')?'checked':''}> Todos (nacional)</label>${ST.cfg.centros.map(c=>`<label><input type="checkbox" value="${c.c}" ${sel.includes(c.c)?'checked':''}> ${esc(c.n)}</label>`).join('')}</div>`;
   const val=id=>[...document.querySelectorAll('#'+id+' input:checked')].map(x=>x.value);
-  $('#main').innerHTML=`<h2>Usuarios gestores</h2><p class="sub"><b>Administrador:</b> todo · <b>Gestor:</b> gestiona y cierra ACIS de sus centros · <b>Consulta:</b> solo ve gestión y dashboard de sus centros (gerentes, directores). Los reportantes no necesitan usuario.</p>
+  $('#main').innerHTML=`<h2>Usuarios gestores</h2><p class="sub"><b>Administrador:</b> todo · <b>Gestor:</b> gestiona y cierra ACIS de sus centros · <b>Auditor HSEQ:</b> revisa reportes y aprueba o rechaza cierres de sus centros · <b>Consulta:</b> solo ve gestión y dashboard de sus centros (gerentes, directores). Los reportantes no necesitan usuario.</p>
   <div class="card" style="margin-bottom:14px"><h3>Crear usuario</h3><div class="row"><div><label>Nombre</label><input id="uN"></div><div><label>Correo</label><input id="uE" type="email"></div>
-   <div><label>Contraseña temporal (mín. 8)</label><input id="uP" type="text"></div><div><label>Rol</label><select id="uR"><option value="gestor">Gestor</option><option value="consulta">Consulta</option><option value="admin">Administrador</option></select></div></div>
+   <div><label>Contraseña temporal (mín. 8)</label><input id="uP" type="text"></div><div><label>Rol</label><select id="uR"><option value="gestor">Gestor</option><option value="auditor">Auditor HSEQ</option><option value="consulta">Consulta</option><option value="admin">Administrador</option></select></div></div>
    <label>Centros</label>${chips([],'uC')}<div style="margin-top:12px"><button class="btn" id="uAdd">Crear usuario</button></div></div>
   <div class="card"><div class="tw"><table><thead><tr><th>Nombre</th><th>Correo</th><th>Rol</th><th>Centros</th><th>Activo</th><th></th></tr></thead><tbody>
   ${us.map(u=>`<tr><td>${esc(u.nombre)}</td><td>${esc(u.email)}</td><td>${esc(u.rol)}</td><td class="note">${(u.centros||[]).includes('*')?'Todos':(u.centros||[]).map(c=>esc(cen(c).n)).join(', ')}</td><td>${u.activo!==false?'Sí':'No'}</td>
@@ -788,7 +924,7 @@ async function vUsuarios(){
     catch(err){toast(err.code==='auth/email-already-in-use'?'Ese correo ya tiene cuenta':errMsg(err));$('#uAdd').disabled=false}};
   $('#main').querySelectorAll('button[data-u]').forEach(b=>b.onclick=()=>{const u=us.find(x=>x.uid===b.dataset.u);
     $('#mbody').innerHTML=`<div class="mhead"><h2>${esc(u.nombre)}</h2><button class="x" id="mx">×</button></div><p class="sub">${esc(u.email)}</p>
-     <div class="row"><div><label>Nombre</label><input id="eN" value="${esc(u.nombre)}"></div><div><label>Rol</label><select id="eR">${['gestor','consulta','admin'].map(x=>`<option ${x===u.rol?'selected':''}>${x}</option>`).join('')}</select></div>
+     <div class="row"><div><label>Nombre</label><input id="eN" value="${esc(u.nombre)}"></div><div><label>Rol</label><select id="eR">${['gestor','auditor','consulta','admin'].map(x=>`<option ${x===u.rol?'selected':''}>${x}</option>`).join('')}</select></div>
      <div><label>Activo</label><select id="eA"><option value="1" ${u.activo!==false?'selected':''}>Sí</option><option value="0" ${u.activo===false?'selected':''}>No (bloquear acceso)</option></select></div></div>
      <label>Centros</label>${chips(u.centros||[],'eC')}
      <div style="display:flex;gap:8px;justify-content:space-between;margin-top:16px"><button class="btn sec" id="eRst">Enviar restablecer contraseña</button><button class="btn" id="eS">Guardar</button></div>`;
