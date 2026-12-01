@@ -272,6 +272,7 @@ async function route(){
     if(!ST.perfil){if(v&&v!=='login'){location.hash='#login';return}nav();return vLogin()}
     if(v===''||v==='login'){location.hash='#dashboard';return}
     if(!ST.cfg)await loadCfg();
+    if(ST.cfg&&isAdmin())await syncCatalogo();
     if(!ST.cfg){nav();return isAdmin()?vInit():($('#main').innerHTML=`<div class="card">El catálogo aún no está inicializado. Contacta a la administradora.</div>`)}
     if(['qr','config','usuarios','cierres'].includes(v)&&!isAdmin()){location.hash='#dashboard';return}
     nav();
@@ -292,6 +293,15 @@ function vLogin(){
       location.hash='#dashboard'}catch(err){toast(errMsg(err));$('#lB').disabled=false}};
   $('#lR').onclick=async e=>{e.preventDefault();const m=$('#lE').value.trim();if(!m)return toast('Escribe tu correo primero');
     try{await sendPasswordResetEmail(auth,m);toast('Te enviamos un correo para restablecer la contraseña')}catch(err){toast(errMsg(err))}};
+}
+
+// Agrega al catálogo guardado los centros nuevos de la lista base y los lugares de PMI si están vacíos
+async function syncCatalogo(){
+  const cfg=JSON.parse(JSON.stringify(ST.cfg));let cambios=[];
+  CENTROS_DEF.forEach(d=>{if(!cfg.centros.some(c=>c.c===d.c)){cfg.centros.push(JSON.parse(JSON.stringify(d)));cambios.push(d.n)}});
+  cfg.centros.forEach(c=>{if(c.e==='TRA'&&!(c.areas&&c.areas.length)){c.areas=[...AREAS_PMI];cambios.push('lugares '+c.n)}});
+  if(!cambios.length)return;
+  try{await setDoc(doc(db,'config','general'),cfg);ST.cfg=cfg;toast('Catálogo actualizado: '+cambios.join(', '),5000)}catch(e){console.error(e)}
 }
 function vInit(){
   $('#main').innerHTML=`<div class="card center" style="max-width:560px;margin:30px auto">${tito('inicio',110)}<h2>Bienvenida a TITO HSEQ · ACIS</h2>
