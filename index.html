@@ -151,6 +151,7 @@ import { getFirestore, doc, getDoc, getDocs, setDoc, updateDoc, collection, quer
    Sube tus imágenes 3D a la carpeta img/ con estos nombres.
    Si una imagen no existe, se muestra el Tito vectorial.     */
 const TITO = {
+  avatar:'img/tito-avatar.png',      // cabeza y hombros (encabezado)
   inicio:'img/tito-inicio.png',      // saludando (formulario de reporte)
   gracias:'img/tito-gracias.png',    // pulgar arriba (reporte enviado)
   login:'img/tito-login.png',        // con tablet/carpeta (inicio de sesión)
@@ -164,7 +165,8 @@ function tito(pose,w=90,cls='tito'){const h=Math.round(w*82/72);
 
 /* ===================== CATÁLOGOS POR DEFECTO ===================== */
 const EMPRESAS=[{c:'LOG',n:'ANAVA LOGISTICS S.A.S.'},{c:'FZS',n:'ANAVA FZ SERVICES S.A.S.'},{c:'TRA',n:'ANAVA TRANSPORT S.A.S.'},{c:'INT',n:'ANAVA INTERNATIONAL S.A.S.'},{c:'HOL',n:'ANAVA HOLDINGS'},{c:'3KC',n:'3K COMMODITIES'}];
-const CENTROS_DEF=[['KOL','Kolcem (Tolú Viejo)','LOG'],['BUN','Bodega Nacional Buenaventura','LOG'],['YPP','Yara PPP','LOG'],['ARG','Argos','LOG'],['MAL','Maltería','LOG'],['DIA','Diabonos','LOG'],['ADA','ADAMA','LOG'],['PAQ','CL Parquiamérica','LOG'],['INX','ZF Intexzona','FZS'],['PCE','ZF Parque Central','FZS'],['ZFP','ZF del Pacífico (Palmira)','FZS'],['CEL','ZF CELPA','FZS'],['PMB','PMI Bogotá','TRA'],['PMC','PMI Cali','TRA'],['PMM','PMI Medellín','TRA'],['TFU','Tenaris Funza','LOG'],['CVY','Bodega Carvajal (Yumbo)','LOG'],['CPY','PMI Carvajal (Yumbo)','TRA'],['OFI','Oficina ANAVA International','INT'],['HOL','ANAVA Holdings','HOL'],['3KC','3K Commodities','3KC']].map(([c,n,e])=>({c,n,e,t:0,resp:'HSEQ del centro',act:true}));
+const AREAS_PMI=['Vía pública / en ruta','Punto de entrega del cliente','Cargue en bodega','Parqueadero','Oficina'];
+const CENTROS_DEF=[['KOL','Kolcem (Tolú Viejo)','LOG'],['BUN','Bodega Nacional Buenaventura','LOG'],['YPP','Yara PPP','LOG'],['ARG','Argos','LOG'],['MAL','Maltería','LOG'],['DIA','Diabonos','LOG'],['ADA','ADAMA','LOG'],['PAQ','CL Parquiamérica','LOG'],['INX','ZF Intexzona','FZS'],['PCE','ZF Parque Central','FZS'],['ZFP','ZF del Pacífico (Palmira)','FZS'],['CEL','ZF CELPA','FZS'],['PMB','PMI Bogotá','TRA'],['PMC','PMI Cali','TRA'],['PMM','PMI Medellín','TRA'],['TFU','Tenaris Funza','LOG'],['CVY','Bodega Carvajal (Yumbo)','LOG'],['CPY','PMI Carvajal (Yumbo)','TRA'],['OFI','Oficina ANAVA International','INT'],['HOL','ANAVA Holdings','HOL'],['3KC','3K Commodities','3KC']].map(([c,n,e])=>({c,n,e,t:0,resp:'HSEQ del centro',act:true,areas:e==='TRA'?AREAS_PMI:[]}));
 const CATS=['Orden y aseo','EPP','Montacargas / equipos de elevación','Seguridad vial','Trabajo en alturas','Sustancias químicas','Eléctrico','Locativo / infraestructura','Incendio y emergencias','Ergonómico / manipulación de cargas','Ambiental / residuos','Herramientas y máquinas','Comportamiento / procedimiento','Otro'];
 const CAT_DESC={
  'Orden y aseo':'Desorden, obstáculos en pasillos, material mal apilado, basura o derrames sin limpiar.',
@@ -259,7 +261,7 @@ function nav(){
   const s=$('#salir');if(s)s.onclick=async()=>{await signOut(auth);ST.perfil=null;ST.reportes=[];ST.anioCargado=null;location.hash='#login'};
 }
 async function route(){
-  $('#hTito').innerHTML=tito('inicio',44,'tito-h');
+  $('#hTito').innerHTML=tito('avatar',44,'tito-h');
   if(!CONFIGURED){$('#main').innerHTML=`<div class="card center" style="max-width:560px;margin:30px auto">${tito('alerta',110)}<h2>Falta configurar Firebase</h2><p class="sub">Pega la configuración web del proyecto en <b>FIREBASE_CONFIG</b> dentro de index.html (ver README).</p></div>`;return}
   const h=location.hash.slice(1);let v=h||'',code='';
   if(h.startsWith('reportar-')){v='reportar';code=h.slice(9).toUpperCase()}
