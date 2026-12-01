@@ -166,7 +166,7 @@ function tito(pose,w=90,cls='tito'){const h=Math.round(w*82/72);
 /* ===================== CATÁLOGOS POR DEFECTO ===================== */
 const EMPRESAS=[{c:'LOG',n:'ANAVA LOGISTICS S.A.S.'},{c:'FZS',n:'ANAVA FZ SERVICES S.A.S.'},{c:'TRA',n:'ANAVA TRANSPORT S.A.S.'},{c:'INT',n:'ANAVA INTERNATIONAL S.A.S.'},{c:'HOL',n:'ANAVA HOLDINGS'},{c:'3KC',n:'3K COMMODITIES'}];
 const AREAS_PMI=['Vía pública / en ruta','Punto de entrega del cliente','Cargue en bodega','Parqueadero','Oficina'];
-const CENTROS_DEF=[['KOL','Kolcem (Tolú Viejo)','LOG'],['BUN','Bodega Nacional Buenaventura','LOG'],['YPP','Yara PPP','LOG'],['ARG','Argos','LOG'],['MAL','Maltería','LOG'],['DIA','Diabonos','LOG'],['ADA','ADAMA','LOG'],['PAQ','CL Parquiamérica','LOG'],['INX','ZF Intexzona','FZS'],['PCE','ZF Parque Central','FZS'],['ZFP','ZF del Pacífico (Palmira)','FZS'],['CEL','ZF CELPA','FZS'],['PMB','PMI Bogotá','TRA'],['PMC','PMI Cali','TRA'],['PMM','PMI Medellín','TRA'],['TFU','Tenaris Funza','LOG'],['CVY','Bodega Carvajal (Yumbo)','LOG'],['CPY','PMI Carvajal (Yumbo)','TRA'],['OFI','Oficina ANAVA International','INT'],['HOL','ANAVA Holdings','HOL'],['3KC','3K Commodities','3KC']].map(([c,n,e])=>({c,n,e,t:0,resp:'HSEQ del centro',act:true,areas:e==='TRA'?AREAS_PMI:[]}));
+const CENTROS_DEF=[['KOL','Kolcem (Tolú Viejo)','LOG'],['BUN','Bodega Nacional Buenaventura','LOG'],['YPP','Yara PPP','LOG'],['ARG','Argos','LOG'],['MAL','Maltería','LOG'],['DIA','Diabonos','LOG'],['ADA','ADAMA','LOG'],['PAQ','CL Parquiamérica','LOG'],['INX','ZF Intexzona','FZS'],['PCE','ZF Parque Central','FZS'],['ZFP','ZF del Pacífico (Palmira)','FZS'],['CEL','ZF CELPA','FZS'],['PMB','PMI Bogotá','TRA'],['PMC','PMI Cali','TRA'],['PMM','PMI Medellín','TRA'],['TFU','Tenaris Funza','LOG'],['CVY','Bodega Carvajal (Yumbo)','LOG'],['CPY','PMI Carvajal (Yumbo)','TRA'],['OFI','ANAVA International','INT'],['HOL','ANAVA Holdings','HOL'],['3KC','3K Commodities','3KC']].map(([c,n,e])=>({c,n,e,t:0,resp:'HSEQ del centro',act:true,areas:e==='TRA'?AREAS_PMI:[]}));
 const CATS=['Orden y aseo','EPP','Montacargas / equipos de elevación','Seguridad vial','Trabajo en alturas','Sustancias químicas','Eléctrico','Locativo / infraestructura','Incendio y emergencias','Ergonómico / manipulación de cargas','Ambiental / residuos','Herramientas y máquinas','Comportamiento / procedimiento','Otro'];
 const CAT_DESC={
  'Orden y aseo':'Desorden, obstáculos en pasillos, material mal apilado, basura o derrames sin limpiar.',
@@ -299,6 +299,8 @@ function vLogin(){
 async function syncCatalogo(){
   const cfg=JSON.parse(JSON.stringify(ST.cfg));let cambios=[];
   CENTROS_DEF.forEach(d=>{if(!cfg.centros.some(c=>c.c===d.c)){cfg.centros.push(JSON.parse(JSON.stringify(d)));cambios.push(d.n)}});
+  const REN={'Oficina ANAVA International':'ANAVA International'};
+  cfg.centros.forEach(c=>{if(REN[c.n]){cambios.push(c.n+' → '+REN[c.n]);c.n=REN[c.n]}});
   cfg.centros.forEach(c=>{if(c.e==='TRA'&&!(c.areas&&c.areas.length)){c.areas=[...AREAS_PMI];cambios.push('lugares '+c.n)}});
   if(!cambios.length)return;
   try{await setDoc(doc(db,'config','general'),cfg);ST.cfg=cfg;toast('Catálogo actualizado: '+cambios.join(', '),5000)}catch(e){console.error(e)}
@@ -612,46 +614,78 @@ function afiche(c){
 /* ===================== CIERRES TRIMESTRALES =====================
    1) Respaldo ZIP (Excel + JSON + fotos)  2) Resumen de indicadores en Firestore
    3) Borrado de reportes cerrados/anulados y sus fotos. Los abiertos siguen vivos. */
-function trimAnterior(){const d=today();let y=+d.slice(0,4),q=Math.ceil(+d.slice(5,7)/3)-1;if(q===0){q=4;y--}return{y,q,label:`T${q}-${y}`,fin:`${y}-${QF[q-1]}`}}
-function trimestres(n=6){const out=[];let {y,q}=trimAnterior();for(let i=0;i<n;i++){out.push({label:`T${q}-${y}`,fin:`${y}-${QF[q-1]}`});q--;if(q===0){q=4;y--}if(y<2026)break}return out}
+// ---- Periodos de cierre (desde 2027) ----
+const FRECUENCIAS={semanal:'Semanal',quincenal:'Quincenal',mensual:'Mensual',trimestral:'Trimestral',semestral:'Semestral',anual:'Anual'};
+const ANIO_INI=2027;
+const ultimoDia=(y,m)=>new Date(y,m,0).getDate();
+const p2=n=>String(n).padStart(2,'0');
+function periodos(freq,y){const out=[];
+  if(freq==='semanal'){ // semanas ISO (lunes a domingo)
+    const j4=new Date(y,0,4);let d=new Date(j4);d.setDate(j4.getDate()-((j4.getDay()+6)%7));let w=1;
+    while(true){const ini=iso(d);const e=new Date(d);e.setDate(d.getDate()+6);const fin=iso(e);
+      const th=new Date(d);th.setDate(d.getDate()+3);if(th.getFullYear()!==y)break;
+      out.push({label:`S${p2(w)}-${y}`,ini,fin,txt:`Semana ${w} · ${fmt(ini)} al ${fmt(fin)}`});d.setDate(d.getDate()+7);w++;if(w>53)break}
+  }else if(freq==='quincenal'){for(let m=1;m<=12;m++){const u=ultimoDia(y,m);
+      out.push({label:`Q1-${MESES[m-1]}-${y}`,ini:`${y}-${p2(m)}-01`,fin:`${y}-${p2(m)}-15`,txt:`1.ª quincena de ${MESES[m-1]} · 01 al 15`});
+      out.push({label:`Q2-${MESES[m-1]}-${y}`,ini:`${y}-${p2(m)}-16`,fin:`${y}-${p2(m)}-${u}`,txt:`2.ª quincena de ${MESES[m-1]} · 16 al ${u}`})}
+  }else if(freq==='mensual'){for(let m=1;m<=12;m++)out.push({label:`${MESES[m-1]}-${y}`,ini:`${y}-${p2(m)}-01`,fin:`${y}-${p2(m)}-${ultimoDia(y,m)}`,txt:`${MESES[m-1]} ${y}`})
+  }else if(freq==='semestral'){out.push({label:`Sem1-${y}`,ini:`${y}-01-01`,fin:`${y}-06-30`,txt:'1.er semestre · ene a jun'},{label:`Sem2-${y}`,ini:`${y}-07-01`,fin:`${y}-12-31`,txt:'2.º semestre · jul a dic'})
+  }else if(freq==='anual'){out.push({label:`Año-${y}`,ini:`${y}-01-01`,fin:`${y}-12-31`,txt:`Año ${y} completo`})
+  }else{for(let q=1;q<=4;q++)out.push({label:`T${q}-${y}`,ini:`${y}-${p2(q*3-2)}-01`,fin:`${y}-${QF[q-1]}`,txt:`Trimestre ${q} · ${MESES[q*3-3]} a ${MESES[q*3-1]}`})}
+  return out}
+const freqCfg=()=>ST.cfg.frecuencia||'trimestral';
+function aniosCierre(){const y=Math.max(+today().slice(0,4),ANIO_INI);const a=[];for(let i=ANIO_INI;i<=y+1;i++)a.push(i);return a}
+// Último periodo ya terminado (o el primero de 2027 si aún no termina ninguno)
+function periodoSugerido(){const f=freqCfg(),h=today();let last=null;
+  for(const y of aniosCierre())for(const p of periodos(f,y))if(p.fin<h)last=p;
+  return last?{...last,terminado:true}:{...periodos(f,ANIO_INI)[0],terminado:false}}
 async function leerCierres(){const s=await getDocs(collection(db,'cierres'));const cs=[];s.forEach(d=>cs.push({id:d.id,...d.data()}));cs.sort((a,b)=>(b.id).localeCompare(a.id));return cs}
 async function avisoCierre(){
   const umbral=ST.cfg.umbral||2500;const n=(await getCountFromServer(collection(db,'reportes'))).data().count;
-  const tA=trimAnterior();const cs=await leerCierres();
+  const tA=periodoSugerido();const cs=await leerCierres();
   const enCurso=cs.find(c=>c.estado==='en curso');
   const hecho=cs.some(c=>c.estado==='completado'&&c.fin>=tA.fin);
-  let pend=false;if(!hecho){pend=(await getCountFromServer(query(collection(db,'reportes'),where('fecha','<=',tA.fin)))).data().count>0}
+  let pend=false;if(!hecho&&tA.terminado){pend=(await getCountFromServer(query(collection(db,'reportes'),where('fecha','<=',tA.fin)))).data().count>0}
   const msgs=[];
   if(enCurso)msgs.push(['bad',`Hay un cierre sin terminar (${esc(enCurso.label)}). Entra a Cierres y presiona «Reanudar».`]);
   if(n>=umbral)msgs.push(['bad',`La base tiene ${n} reportes y superó el límite de ${umbral}. Haz un cierre extraordinario.`]);
   else if(n>=umbral*.8)msgs.push(['warn',`La base tiene ${n} de ${umbral} reportes (${Math.round(n/umbral*100)} %). Programa el cierre pronto.`]);
-  if(pend)msgs.push(['warn',`El trimestre ${tA.label} terminó el ${fmt(tA.fin)} y su cierre está pendiente.`]);
+  if(pend)msgs.push(['warn',`El periodo ${tA.label} terminó el ${fmt(tA.fin)} y su cierre está pendiente.`]);
   if(!msgs.length)return'';
   return msgs.map(([t,m])=>`<div class="card noprint" style="margin-bottom:10px;display:flex;gap:12px;align-items:center;border-left:5px solid var(--${t})">${tito('alerta',46,'')}<div style="flex:1;font-weight:600">${m}</div><a class="btn sm" href="#cierres">Ir a Cierres</a></div>`).join('');
 }
 async function vCierres(){
   $('#main').innerHTML=`<div class="loading">${tito('gestion',80)}<br>Revisando la base…</div>`;
   const umbral=ST.cfg.umbral||2500;const n=(await getCountFromServer(collection(db,'reportes'))).data().count;const cs=await leerCierres();
-  const tA=trimAnterior();const ult=cs.find(c=>c.estado==='completado');const p=Math.min(100,Math.round(n/umbral*100));
+  const tA=periodoSugerido();const ult=cs.find(c=>c.estado==='completado');const p=Math.min(100,Math.round(n/umbral*100));
   const col=n>=umbral?'var(--bad)':n>=umbral*.8?'var(--warn)':'var(--ok)';
-  $('#main').innerHTML=`<div class="hero" style="margin-bottom:12px">${tito('gestion',70)}<div><h2>Cierres trimestrales</h2><p class="sub" style="margin:0">Cada trimestre (o al acercarse al límite) se descarga un respaldo completo y se liberan de la base los reportes cerrados y anulados. Los indicadores históricos se conservan en el dashboard; los reportes abiertos siguen en gestión.</p></div></div>
+  $('#main').innerHTML=`<div class="hero" style="margin-bottom:12px">${tito('gestion',70)}<div><h2>Cierres de la base</h2><p class="sub" style="margin:0">Según la frecuencia definida (o al acercarse al límite) se descarga un respaldo completo y se liberan de la base los reportes cerrados y anulados. Los indicadores históricos se conservan en el dashboard; los reportes abiertos siguen en gestión.</p></div></div>
   <div class="grid kpis">
    ${kpi('Reportes en la base',n,`Límite de cierre: ${umbral}`,col)}
    ${kpi('Uso',p+'%',`<div style="height:6px;background:#eee;border-radius:3px;margin-top:4px"><div style="height:6px;width:${p}%;background:${col};border-radius:3px"></div></div>`,col)}
    ${kpi('Último cierre',ult?esc(ult.label):'—',ult?`${fmt(ult.fecha)} · ${ult.reportes} reportes`:'Aún no se ha hecho ninguno')}
-   ${kpi('Próximo cierre sugerido',tA.label,`Corte al ${fmt(tA.fin)}`)}
+   ${kpi('Próximo cierre sugerido',tA.label,`${FRECUENCIAS[freqCfg()]} · corte al ${fmt(tA.fin)}${tA.terminado?'':' (aún no termina)'}`)}
   </div>
   <div class="card" style="margin-top:14px"><h3>Nuevo cierre</h3>
-   <div class="row"><div><label>Periodo a cerrar</label><select id="kT">${trimestres().map(t=>`<option value="${t.fin}|${t.label}">${t.label} · reportes hasta ${fmt(t.fin)}</option>`).join('')}<option value="${today()}|EXT-${today()}">Extraordinario · reportes hasta hoy</option></select></div>
-   <div><label>&nbsp;</label><button class="btn" id="kP">Preparar cierre</button></div></div>
-   <p class="note">Se incluyen todos los reportes <b>cerrados o anulados</b> con fecha de reporte hasta el corte (también los de trimestres anteriores que se cerraron tarde). Los abiertos y en gestión no se tocan.</p>
+   <div class="row">
+    <div><label>Frecuencia</label><select id="kF">${Object.entries(FRECUENCIAS).map(([k,v])=>`<option value="${k}" ${k===freqCfg()?'selected':''}>${v}</option>`).join('')}<option value="ext">Extraordinario · hasta hoy</option></select></div>
+    <div><label>Año</label><select id="kY">${aniosCierre().map(y=>`<option ${y===+tA.fin.slice(0,4)?'selected':''}>${y}</option>`).join('')}</select></div>
+    <div style="flex:2"><label>Periodo a cerrar</label><select id="kT"></select></div>
+    <div><label>&nbsp;</label><button class="btn" id="kP">Preparar cierre</button></div></div>
+   <div class="row" style="margin-top:6px"><div><label>Frecuencia habitual de cierre (define avisos y sugerencia)</label><select id="kFH">${Object.entries(FRECUENCIAS).map(([k,v])=>`<option value="${k}" ${k===freqCfg()?'selected':''}>${v}</option>`).join('')}</select></div><div><label>&nbsp;</label><button class="btn sec" id="kFS">Guardar frecuencia</button></div></div>
+   <p class="note">Se incluyen todos los reportes <b>cerrados o anulados</b> con fecha de reporte hasta el corte (también los de periodos anteriores que se cerraron tarde). Solo se pueden cerrar periodos ya terminados. Los abiertos y en gestión no se tocan.</p>
    <div id="kBox"></div></div>
   <div class="card" style="margin-top:14px"><h3>Historial de cierres</h3><div class="tw"><table><thead><tr><th>Periodo</th><th>Fecha</th><th>Realizado por</th><th>Reportes</th><th>Fotos</th><th>Estado</th><th></th></tr></thead><tbody>
    ${cs.map(c=>`<tr><td><b>${esc(c.label)}</b></td><td>${fmt(c.fecha)}</td><td>${esc(c.usuario)}</td><td>${c.reportes}</td><td>${c.fotos}</td><td>${c.estado==='completado'?pill('Cerrado').replace('Cerrado','Completado'):pill('Vencido').replace('Vencido','Sin terminar')}</td>
    <td>${c.estado==='en curso'?`<button class="btn sm" data-re="${c.id}">Reanudar</button>`:''}</td></tr>`).join('')||'<tr><td colspan="7" class="note">Sin cierres todavía.</td></tr>'}</tbody></table></div>
    <div class="sec-t">Límite de alerta</div><div class="row"><div><label>Reportes en base para alertar (se avisa desde el 80 %)</label><input type="number" id="kU" min="500" value="${umbral}"></div><div><label>&nbsp;</label><button class="btn sec" id="kUS">Guardar límite</button></div></div></div>`;
   $('#kUS').onclick=()=>saveCfg({...ST.cfg,umbral:+$('#kU').value||2500});
-  $('#kP').onclick=()=>{const [fin,label]=$('#kT').value.split('|');preparar(fin,label)};
+  const llenar=()=>{const f=$('#kF').value,y=+$('#kY').value,h=today();$('#kY').disabled=f==='ext';
+    if(f==='ext'){$('#kT').innerHTML=`<option value="${h}|EXT-${h}">Extraordinario · reportes hasta hoy (${fmt(h)})</option>`;return}
+    const ps=periodos(f,y);$('#kT').innerHTML=ps.slice().reverse().map(p=>`<option value="${p.fin}|${p.label}" ${p.fin>=h?'disabled':''} ${p.label===tA.label?'selected':''}>${p.label} · ${p.txt}${p.fin>=h?' (aún no termina)':''}</option>`).join('')};
+  $('#kF').onchange=llenar;$('#kY').onchange=llenar;llenar();
+  $('#kFS').onclick=async()=>{await saveCfg({...ST.cfg,frecuencia:$('#kFH').value});vCierres()};
+  $('#kP').onclick=()=>{const o=$('#kT').selectedOptions[0];if(!o||o.disabled)return toast('Elige un periodo que ya haya terminado');const [fin,label]=o.value.split('|');preparar(fin,label)};
   $('#main').querySelectorAll('button[data-re]').forEach(b=>b.onclick=async()=>{const c=cs.find(x=>x.id===b.dataset.re);b.disabled=true;
     try{await borrar(c.id,c.ids||[],c.fotosIds||[],t=>b.textContent=t);toast('Cierre completado');invalidar();vCierres()}catch(e){toast(errMsg(e));b.disabled=false}});
 }
