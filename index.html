@@ -334,7 +334,7 @@ function vReportar(code){
     <label>Categoría *</label><select id="fCat" required><option value="">Selecciona…</option>${CATS.map(x=>`<option>${x}</option>`).join('')}</select>
     <div class="hint" id="hCat"></div>
     <div class="row"><div><label>Lugar / área *</label><select id="fArea" required></select></div>
-    <div><label id="lDet">Precisa el sitio (opcional)</label><input id="fDet" maxlength="80" placeholder="Ej.: Bodega 2, pasillo 4, muelle 3"></div></div>
+    <div><label id="lDet">¿Dónde exactamente se generó? *</label><input id="fDet" maxlength="80" required placeholder="Ej.: Bodega 2, pasillo 4, muelle 3"></div></div>
     <label>Describe lo que viste *</label><textarea id="fDesc" required minlength="5" maxlength="2000" placeholder="¿Qué pasó o qué condición encontraste?"></textarea>
     <label>¿Qué tan peligroso es? *</label>
     <div class="opts" id="segRiesgo">${RIESGOS.map(r=>`<button type="button" data-v="${r.v}" class="opt"><div class="ot">${r.i} ${r.v}</div><div class="od">${r.d}</div><div class="oe">Ejemplos: ${r.e}</div></button>`).join('')}</div>
@@ -352,13 +352,13 @@ function vReportar(code){
   $('#fCat').onchange=()=>{const d=CAT_DESC[$('#fCat').value];$('#hCat').innerHTML=d?'ℹ️ '+esc(d):''};
   const fillAreas=cc=>{const as=cc?areasDe(cc):[];$('#fArea').innerHTML=`<option value="">${cc?'Selecciona…':'Primero elige el centro'}</option>`+as.map(a=>`<option>${esc(a)}</option>`).join('')+(cc?'<option value="Otro">Otro (descríbelo)</option>':'')};
   fillAreas(c?c.c:'');if(!c)$('#fCentro').onchange=()=>fillAreas($('#fCentro').value);
-  $('#fArea').onchange=()=>{const o=$('#fArea').value==='Otro';$('#lDet').textContent=o?'¿Cuál lugar? *':'Precisa el sitio (opcional)';$('#fDet').required=o};
+  $('#fArea').onchange=()=>{const o=$('#fArea').value==='Otro';$('#lDet').textContent=o?'¿Cuál lugar? *':'¿Dónde exactamente se generó? *'};
   $('#frm').onsubmit=async e=>{e.preventDefault();
     if(!form.tipo)return toast('Selecciona si es acto o condición');if(!form.riesgo)return toast('Selecciona el nivel de peligro');
     const cc=c?c.c:$('#fCentro').value;if(!cc)return toast('Selecciona el centro de trabajo');
     if(!$('#fArea').value)return toast('Selecciona el lugar o área');if($('#fArea').value==='Otro'&&!$('#fDet').value.trim())return toast('Escribe cuál es el lugar');
     if(!form.vinculo)return toast('Selecciona tu relación con ANAVA (vínculo)');
-    const desc=$('#fDesc').value.trim();if(desc.length<5)return toast('Describe un poco más lo que viste');
+    if($('#fDet').value.trim().length<3)return toast('Escribe dónde exactamente se generó el ACIS');const desc=$('#fDesc').value.trim();if(desc.length<5)return toast('Describe un poco más lo que viste');
     const area=($('#fArea').value==='Otro'?$('#fDet').value.trim():$('#fArea').value+($('#fDet').value.trim()?' — '+$('#fDet').value.trim():'')).slice(0,120);
     $('#fB').disabled=true;$('#fB').textContent='Enviando…';
     try{
