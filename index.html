@@ -219,14 +219,16 @@ if(CONFIGURED){app=initializeApp(FIREBASE_CONFIG);auth=getAuth(app);db=getFirest
 
 const ST={user:null,perfil:null,cfg:null,reportes:[],anioCargado:null,cargando:false,resumen:[],resAnio:null};
 const isAdmin=()=>ST.perfil&&ST.perfil.rol==='admin';
-const isGestor=()=>ST.perfil&&(ST.perfil.rol==='admin'||ST.perfil.rol==='gestor');
+const ROL_N={admin:'Administrador',gestor:'Gestor',auditor:'Auditor HSEQ',gestor_auditor:'Gestor + Auditor HSEQ',consulta:'Consulta'};
+const esGes=()=>ST.perfil&&['gestor','gestor_auditor'].includes(ST.perfil.rol),esAud=()=>ST.perfil&&['auditor','gestor_auditor'].includes(ST.perfil.rol);
+const isGestor=()=>ST.perfil&&(ST.perfil.rol==='admin'||esGes());
 const todos=()=>ST.perfil&&(isAdmin()||(ST.perfil.centros||[]).includes('*'));
 const misCentros=()=>todos()?ST.cfg.centros.map(c=>c.c):(ST.perfil.centros||[]);
-const isAuditor=()=>ST.perfil&&(ST.perfil.rol==='admin'||ST.perfil.rol==='auditor');
-const puedeAuditar=c=>isAdmin()||(ST.perfil&&ST.perfil.rol==='auditor'&&(todos()||(ST.perfil.centros||[]).includes(c)));
+const isAuditor=()=>ST.perfil&&(ST.perfil.rol==='admin'||esAud());
+const puedeAuditar=c=>isAdmin()||(esAud()&&(todos()||(ST.perfil.centros||[]).includes(c)));
 const audSt=r=>(r.audCierre&&r.audCierre.estado)||'';
 function audBadge(r){const a=audSt(r);if(r.estado==='Cerrado')return a==='Aprobado'?'<span class="pill p-Cerrado">✔ Aprobado</span>':'<span class="pill p-En">⏳ Por auditar</span>';if(a==='Rechazado'&&r.estado!=='Anulado')return '<span class="pill p-Vencido">✖ Cierre rechazado</span>';if(r.revReporte)return '<span class="counter">✔ Revisado</span>';return '<span class="counter">—</span>'}
-const puedeEditar=c=>isAdmin()||(ST.perfil&&ST.perfil.rol==='gestor'&&(todos()||(ST.perfil.centros||[]).includes(c)));
+const puedeEditar=c=>isAdmin()||(esGes()&&(todos()||(ST.perfil.centros||[]).includes(c)));
 const cen=c=>(ST.cfg&&ST.cfg.centros.find(x=>x.c===c))||{c,n:c,e:'',t:0};
 function estado(r){if(r.estado==='Cerrado'||r.estado==='Anulado')return r.estado;if(r.fCompromiso&&r.fCompromiso<today())return'Vencido';return r.estado}
 const areasDe=cc=>{const a=cen(cc).areas;return(a&&a.length)?a:AREAS_DEF};
@@ -478,7 +480,7 @@ async function detalle(id){
     $('#ms').disabled=true;
     const upd={responsable:$('#dR').value.trim(),fCompromiso:$('#dF').value,accion:$('#dA').value.trim(),estado:ne,
       motivoAnula:ne==='Anulado'?$('#dMA').value.trim():'',fCierre:'',verificado:r.verificado||'',eficaz:r.eficaz||'',cierreDesc:r.cierreDesc||''};
-    if(ne==='Cerrado'&&r.estado!=='Cerrado')upd.audCierre={estado:'Pendiente'};
+    if(ne==='Cerrado'&&r.estado!=='Cerrado')upd.audCierre={estado:'Pendiente',cerro:ST.user.uid};
     if(ne==='Cerrado'){upd.fCierre=$('#dFC').value||today();upd.verificado=$('#dV').value.trim();upd.eficaz=$('#dEf').value;upd.cierreDesc=$('#dCD').value.trim()}
     const ch=[];if(r.responsable!==upd.responsable)ch.push('Responsable: '+upd.responsable);if(r.fCompromiso!==upd.fCompromiso)ch.push('Compromiso: '+fmt(upd.fCompromiso));
     if(r.estado!==ne)ch.push('Estado: '+ne);if(r.accion!==upd.accion)ch.push('Acción actualizada');if(!ch.length)ch.push('Actualización');
@@ -845,7 +847,8 @@ function auditarReporte(r){
     await guardarAud(r,upd,ch,close)};
 }
 function auditarCierre(r){
-  const ed=puedeAuditar(r.centro);const nf=addDays(today(),ST.cfg.plazos[r.riesgo]||10);
+  const propio=!isAdmin()&&r.audCierre&&r.audCierre.cerro===ST.user.uid;
+  const ed=puedeAuditar(r.centro)&&!propio;const nf=addDays(today(),ST.cfg.plazos[r.riesgo]||10);
   $('#mbody').innerHTML=`<div class="mhead"><div><h2>${r.id}</h2><div>${pill('Cerrado')} ${audBadge(r)} ${r.reaperturas?`<span class="counter bad">${r.reaperturas} reapertura(s)</span>`:''}</div></div><button class="x" id="mx">×</button></div>
    <div class="sec-t">Reporte</div>${fichaReporte(r)}
    <div class="sec-t">Gestión y cierre del centro</div>
@@ -860,7 +863,7 @@ function auditarCierre(r){
    <button type="button" class="opt" data-v="Rechazado"><div class="ot">✖ Rechazar y devolver al centro</div><div class="od">La acción no controla el peligro o la evidencia no lo demuestra. Vuelve a «En gestión».</div></button></div>
    <div id="acN" class="hidden"><label>Nueva fecha compromiso para el centro</label><input type="date" id="acF" value="${nf}" min="${today()}"></div>
    <label>Observación del auditor <span id="acReq" class="counter"></span></label><textarea id="acObs" placeholder="Ej.: la foto no muestra la guarda instalada; anexar evidencia del equipo intervenido"></textarea>
-   <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn sec" id="mc">Cancelar</button><button class="btn" id="ms">Guardar auditoría</button></div>`:`<div style="text-align:right;margin-top:14px"><button class="btn sec" id="mc">Cerrar</button></div>`}`;
+   <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn sec" id="mc">Cancelar</button><button class="btn" id="ms">Guardar auditoría</button></div>`:`${propio?`<div class="note" style="margin-top:14px;padding:10px 12px;border-radius:10px;background:#fff4dc">🔒 Tú cerraste este reporte. Para garantizar la independencia, su cierre debe auditarlo <b>otro Auditor HSEQ</b> o la administradora.</div>`:''}<div style="text-align:right;margin-top:14px"><button class="btn sec" id="mc">Cerrar</button></div>`}`;
   $('#modal').classList.add('on');const close=()=>$('#modal').classList.remove('on');$('#mx').onclick=close;$('#mc').onclick=close;
   if(r.tieneFoto)fotoEn(r.id,'_r','#fR');if(r.tieneFotoCierre)fotoEn(r.id,'_c','#fC');if(!ed)return;
   let dec='';$('#acO').querySelectorAll('button').forEach(b=>b.onclick=()=>{dec=b.dataset.v;$('#acO').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));$('#acN').classList.toggle('hidden',dec!=='Rechazado');$('#acReq').textContent=dec==='Aprobado'?'(opcional)':'(obligatoria)'});
@@ -910,10 +913,10 @@ async function vUsuarios(){
   const val=id=>[...document.querySelectorAll('#'+id+' input:checked')].map(x=>x.value);
   $('#main').innerHTML=`<h2>Usuarios gestores</h2><p class="sub"><b>Administrador:</b> todo · <b>Gestor:</b> gestiona y cierra ACIS de sus centros · <b>Auditor HSEQ:</b> revisa reportes y aprueba o rechaza cierres de sus centros · <b>Consulta:</b> solo ve gestión y dashboard de sus centros (gerentes, directores). Los reportantes no necesitan usuario.</p>
   <div class="card" style="margin-bottom:14px"><h3>Crear usuario</h3><div class="row"><div><label>Nombre</label><input id="uN"></div><div><label>Correo</label><input id="uE" type="email"></div>
-   <div><label>Contraseña temporal (mín. 8)</label><input id="uP" type="text"></div><div><label>Rol</label><select id="uR"><option value="gestor">Gestor</option><option value="auditor">Auditor HSEQ</option><option value="consulta">Consulta</option><option value="admin">Administrador</option></select></div></div>
+   <div><label>Contraseña temporal (mín. 8)</label><input id="uP" type="text"></div><div><label>Rol</label><select id="uR"><option value="gestor">Gestor</option><option value="auditor">Auditor HSEQ</option><option value="gestor_auditor">Gestor + Auditor HSEQ</option><option value="consulta">Consulta</option><option value="admin">Administrador</option></select></div></div>
    <label>Centros</label>${chips([],'uC')}<div style="margin-top:12px"><button class="btn" id="uAdd">Crear usuario</button></div></div>
   <div class="card"><div class="tw"><table><thead><tr><th>Nombre</th><th>Correo</th><th>Rol</th><th>Centros</th><th>Activo</th><th></th></tr></thead><tbody>
-  ${us.map(u=>`<tr><td>${esc(u.nombre)}</td><td>${esc(u.email)}</td><td>${esc(u.rol)}</td><td class="note">${(u.centros||[]).includes('*')?'Todos':(u.centros||[]).map(c=>esc(cen(c).n)).join(', ')}</td><td>${u.activo!==false?'Sí':'No'}</td>
+  ${us.map(u=>`<tr><td>${esc(u.nombre)}</td><td>${esc(u.email)}</td><td>${esc(ROL_N[u.rol]||u.rol)}</td><td class="note">${(u.centros||[]).includes('*')?'Todos':(u.centros||[]).map(c=>esc(cen(c).n)).join(', ')}</td><td>${u.activo!==false?'Sí':'No'}</td>
    <td><button class="btn sm sec" data-u="${u.uid}">Editar</button></td></tr>`).join('')||'<tr><td colspan="6" class="note">Aún no hay usuarios.</td></tr>'}</tbody></table></div></div>`;
   $('#uAdd').onclick=async()=>{const n=$('#uN').value.trim(),e=$('#uE').value.trim().toLowerCase(),p=$('#uP').value,r=$('#uR').value,cs=val('uC');
     if(!n||!e||p.length<8)return toast('Nombre, correo y contraseña (mín. 8) son obligatorios');if(r!=='admin'&&!cs.length)return toast('Asigna al menos un centro');
@@ -924,7 +927,7 @@ async function vUsuarios(){
     catch(err){toast(err.code==='auth/email-already-in-use'?'Ese correo ya tiene cuenta':errMsg(err));$('#uAdd').disabled=false}};
   $('#main').querySelectorAll('button[data-u]').forEach(b=>b.onclick=()=>{const u=us.find(x=>x.uid===b.dataset.u);
     $('#mbody').innerHTML=`<div class="mhead"><h2>${esc(u.nombre)}</h2><button class="x" id="mx">×</button></div><p class="sub">${esc(u.email)}</p>
-     <div class="row"><div><label>Nombre</label><input id="eN" value="${esc(u.nombre)}"></div><div><label>Rol</label><select id="eR">${['gestor','auditor','consulta','admin'].map(x=>`<option ${x===u.rol?'selected':''}>${x}</option>`).join('')}</select></div>
+     <div class="row"><div><label>Nombre</label><input id="eN" value="${esc(u.nombre)}"></div><div><label>Rol</label><select id="eR">${Object.entries(ROL_N).map(([x,n])=>`<option value="${x}" ${x===u.rol?'selected':''}>${n}</option>`).join('')}</select></div>
      <div><label>Activo</label><select id="eA"><option value="1" ${u.activo!==false?'selected':''}>Sí</option><option value="0" ${u.activo===false?'selected':''}>No (bloquear acceso)</option></select></div></div>
      <label>Centros</label>${chips(u.centros||[],'eC')}
      <div style="display:flex;gap:8px;justify-content:space-between;margin-top:16px"><button class="btn sec" id="eRst">Enviar restablecer contraseña</button><button class="btn" id="eS">Guardar</button></div>`;

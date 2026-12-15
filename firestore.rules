@@ -19,11 +19,11 @@ service cloud.firestore {
       return isAdmin() || (hasPerfil() && ('*' in perfil().centros || c in perfil().centros));
     }
     function editaCentro(c) {
-      return isAdmin() || (hasPerfil() && perfil().rol == 'gestor'
+      return isAdmin() || (hasPerfil() && perfil().rol in ['gestor','gestor_auditor']
         && ('*' in perfil().centros || c in perfil().centros));
     }
     function auditaCentro(c) {
-      return isAdmin() || (hasPerfil() && perfil().rol == 'auditor'
+      return isAdmin() || (hasPerfil() && perfil().rol in ['auditor','gestor_auditor']
         && ('*' in perfil().centros || c in perfil().centros));
     }
     function reporte(rid) { return /databases/$(database)/documents/reportes/$(rid); }
@@ -34,7 +34,7 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
-    // Perfiles de gestores (admin / gestor / consulta)
+    // Perfiles de gestores (admin / gestor / auditor / gestor_auditor / consulta)
     match /usuarios/{uid} {
       allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
       allow write: if isAdmin();
@@ -89,6 +89,7 @@ service cloud.firestore {
           (editaCentro(resource.data.centro) && cambios().hasOnly(gestorKeys())
             && (!cambios().hasAny(['audCierre']) || request.resource.data.audCierre.estado == 'Pendiente'))
           || (auditaCentro(resource.data.centro)
+            && (isAdmin() || !cambios().hasAny(['audCierre']) || resource.data.get('audCierre', {}).get('cerro', '') != request.auth.uid)
             && cambios().hasOnly(gestorKeys().concat(['revReporte','tipo','categoria','riesgo','reaperturas'])))
         );
       allow delete: if isAdmin();
