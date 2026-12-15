@@ -166,7 +166,7 @@ function tito(pose,w=90,cls='tito'){const h=Math.round(w*82/72);
 /* ===================== CATÁLOGOS POR DEFECTO ===================== */
 const EMPRESAS=[{c:'LOG',n:'ANAVA LOGISTICS S.A.S.'},{c:'FZS',n:'ANAVA FZ SERVICES S.A.S.'},{c:'TRA',n:'ANAVA TRANSPORT S.A.S.'},{c:'INT',n:'ANAVA INTERNATIONAL S.A.S.'},{c:'HOL',n:'ANAVA HOLDINGS'},{c:'3KC',n:'3K COMMODITIES'}];
 const AREAS_PMI=['Vía pública / en ruta','Punto de entrega del cliente','Cargue en bodega','Parqueadero','Oficina'];
-const CENTROS_DEF=[['KOL','Kolcem (Tolú Viejo)','LOG'],['BUN','Bodega Nacional Buenaventura','LOG'],['YPP','Yara PPP','LOG'],['ARG','Argos','LOG'],['MAL','Maltería','LOG'],['DIA','Diabonos','LOG'],['ADA','ADAMA','LOG'],['PAQ','CL Parquiamérica','LOG'],['INX','ZF Intexzona','FZS'],['PCE','ZF Parque Central','FZS'],['ZFP','ZF del Pacífico (Palmira)','FZS'],['CEL','ZF CELPA','FZS'],['PMB','PMI Bogotá','TRA'],['PMC','PMI Cali','TRA'],['PMM','PMI Medellín','TRA'],['TFU','Tenaris Funza','LOG'],['CVY','Bodega Carvajal (Yumbo)','LOG'],['CPY','PMI Carvajal (Yumbo)','TRA'],['OFI','ANAVA International','INT'],['HOL','ANAVA Holdings','HOL'],['3KC','3K Commodities','3KC']].map(([c,n,e])=>({c,n,e,t:0,resp:'HSEQ del centro',act:true,areas:e==='TRA'?AREAS_PMI:[]}));
+const CENTROS_DEF=[['KOL','Kolcem (Tolú Viejo)','LOG'],['BUN','Bodega Nacional Buenaventura','LOG'],['YPP','Yara PPP','LOG'],['ARG','Argos','LOG'],['MAL','Maltería','LOG'],['DIA','Diabonos','LOG'],['ADA','ADAMA','LOG'],['PAQ','CL Parquiamérica','LOG'],['INX','ZF Intexzona','FZS'],['PCE','ZF Parque Central','FZS'],['ZFP','ZF del Pacífico (Palmira)','FZS'],['CEL','ZF CELPA','FZS'],['PMB','PMI Bogotá','TRA'],['PMC','PMI Cali','TRA'],['PMM','PMI Medellín','TRA'],['TFU','Tenaris Funza','LOG'],['CVY','Bodega Carvajal (Yumbo)','LOG'],['OFI','ANAVA International','INT'],['HOL','ANAVA Holdings','HOL'],['3KC','3K Commodities','3KC']].map(([c,n,e])=>({c,n,e,t:0,resp:'HSEQ del centro',act:true,areas:e==='TRA'?AREAS_PMI:[]}));
 const CATS=['Orden y aseo','EPP','Montacargas / equipos de elevación','Seguridad vial','Trabajo en alturas','Sustancias químicas','Eléctrico','Locativo / infraestructura','Incendio y emergencias','Ergonómico / manipulación de cargas','Ambiental / residuos','Herramientas y máquinas','Comportamiento / procedimiento','Otro'];
 const CAT_DESC={
  'Orden y aseo':'Desorden, obstáculos en pasillos, material mal apilado, basura o derrames sin limpiar.',
@@ -306,6 +306,10 @@ function vLogin(){
 async function syncCatalogo(){
   const cfg=JSON.parse(JSON.stringify(ST.cfg));let cambios=[];
   CENTROS_DEF.forEach(d=>{if(!cfg.centros.some(c=>c.c===d.c)){cfg.centros.push(JSON.parse(JSON.stringify(d)));cambios.push(d.n)}});
+  const QUITAR=['CPY'];// PMI Carvajal (Yumbo) = Bodega Carvajal (Yumbo) (CVY)
+  for(const q of QUITAR){const i=cfg.centros.findIndex(c=>c.c===q);if(i<0)continue;
+    let n=1;try{n=(await getCountFromServer(query(collection(db,'reportes'),where('centro','==',q)))).data().count}catch(e){}
+    if(!n){cambios.push('se quitó '+cfg.centros[i].n);cfg.centros.splice(i,1)}else if(cfg.centros[i].act){cfg.centros[i].act=false;cambios.push(cfg.centros[i].n+' desactivado ('+n+' reportes)')}}
   const REN={'Oficina ANAVA International':'ANAVA International'};
   cfg.centros.forEach(c=>{if(REN[c.n]){cambios.push(c.n+' → '+REN[c.n]);c.n=REN[c.n]}});
   cfg.centros.forEach(c=>{if(c.e==='TRA'&&!(c.areas&&c.areas.length)){c.areas=[...AREAS_PMI];cambios.push('lugares '+c.n)}});
