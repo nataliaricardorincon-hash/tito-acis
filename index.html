@@ -144,7 +144,7 @@ const SUPERADMIN = "hseq@anava.com";   // correo con acceso total (debe coincidi
 const VERSION = '1.0.0';
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getAuth, signInAnonymously, onAuthStateChanged, signInWithEmailAndPassword, signOut, sendPasswordResetEmail, createUserWithEmailAndPassword } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getAuth, signInAnonymously, onAuthStateChanged, signInWithEmailAndPassword, signOut, sendPasswordResetEmail, createUserWithEmailAndPassword, updatePassword, EmailAuthProvider, reauthenticateWithCredential } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, doc, getDoc, getDocs, setDoc, updateDoc, collection, query, where, runTransaction, serverTimestamp, arrayUnion, writeBatch, getCountFromServer } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 /* ===================== IMÁGENES DE TITO =====================
@@ -209,7 +209,7 @@ const pct=(a,b)=>b?Math.round(a/b*1000)/10:null;
 const emp=c=>(EMPRESAS.find(x=>x.c===c)||{n:c||'—'}).n;
 function toast(t,ms=2800){const el=$('#toast');el.textContent=t;el.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>el.style.display='none',ms)}
 function compress(file,m=900,q=.6){return new Promise(res=>{if(!file)return res('');const fr=new FileReader();fr.onload=()=>{const im=new Image();im.onload=()=>{const k=Math.min(1,m/Math.max(im.width,im.height));const cv=document.createElement('canvas');cv.width=Math.round(im.width*k);cv.height=Math.round(im.height*k);cv.getContext('2d').drawImage(im,0,0,cv.width,cv.height);let u=cv.toDataURL('image/jpeg',q);if(u.length>700000)u=cv.toDataURL('image/jpeg',.4);res(u)};im.onerror=()=>res('');im.src=fr.result};fr.readAsDataURL(file)})}
-function errMsg(e){const c=e&&e.code||'';if(c.includes('permission'))return'No tienes permiso para esta acción';if(c.includes('unavailable')||c.includes('network'))return'Sin conexión. Intenta de nuevo';if(c.includes('wrong-password')||c.includes('invalid-credential')||c.includes('user-not-found'))return'Correo o contraseña incorrectos';if(c.includes('too-many'))return'Demasiados intentos. Espera unos minutos';return(e&&e.message)||'Error inesperado'}
+function errMsg(e){const c=e&&e.code||'';if(c.includes('permission'))return'No tienes permiso para esta acción';if(c.includes('unavailable')||c.includes('network'))return'Sin conexión. Intenta de nuevo';if(c.includes('wrong-password')||c.includes('invalid-credential')||c.includes('user-not-found'))return'Correo o contraseña incorrectos';if(c.includes('too-many'))return'Demasiados intentos. Espera unos minutos';if(c.includes('weak-password'))return'La contraseña nueva es muy débil (mínimo 8 caracteres)';if(c.includes('requires-recent-login'))return'Por seguridad, sal e ingresa de nuevo y vuelve a intentarlo';return(e&&e.message)||'Error inesperado'}
 function download(name,content,type){const b=content instanceof Blob?content:new Blob([content],{type});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)}
 
 /* ===================== FIREBASE ===================== */
@@ -263,7 +263,8 @@ function nav(){
   const items=[];if(ST.perfil){items.push(['gestion','Gestión'],['dashboard','Dashboard']);if(isAuditor())items.push(['auditoria','Auditoría']);if(isAdmin())items.push(['qr','Códigos QR'],['cierres','Cierres'],['config','Configuración'],['usuarios','Usuarios'])}
   const v=(location.hash.slice(1)||'').split('-')[0];
   $('#nav').innerHTML=items.map(([h,t])=>`<a href="#${h}" class="${v===h?'on':''}">${t}</a>`).join('')+
-    (ST.perfil?`<span class="who">${esc(ST.perfil.nombre||ST.user.email)}</span><a id="salir">Salir</a>`:`<a href="#login" class="${v==='login'?'on':''}">Ingresar</a>`);
+    (ST.perfil?`<span class="who">${esc(ST.perfil.nombre||ST.user.email)}</span><a id="cpw" title="Cambiar mi contraseña">🔑 Contraseña</a><a id="salir">Salir</a>`:`<a href="#login" class="${v==='login'?'on':''}">Ingresar</a>`);
+  const k=$('#cpw');if(k)k.onclick=cambiarClave;
   const s=$('#salir');if(s)s.onclick=async()=>{await signOut(auth);ST.perfil=null;ST.reportes=[];ST.anioCargado=null;location.hash='#login'};
 }
 async function route(){
@@ -287,19 +288,34 @@ async function route(){
   }catch(e){console.error(e);$('#main').innerHTML=`<div class="card center">${tito('alerta',90)}<h3>No se pudo cargar</h3><p class="sub">${esc(errMsg(e))}</p><button class="btn" onclick="location.reload()">Reintentar</button></div>`}
 }
 
+function cambiarClave(){
+  $('#mbody').innerHTML=`<div class="mhead"><div><h2>🔑 Cambiar mi contraseña</h2><div class="note">${esc(ST.user.email)}</div></div><button class="x" id="mx">×</button></div>
+   <form id="fcp"><label>Contraseña actual</label><input id="cpA" type="password" required autocomplete="current-password">
+   <label>Contraseña nueva (mínimo 8 caracteres)</label><input id="cpN" type="password" required minlength="8" autocomplete="new-password">
+   <label>Repite la contraseña nueva</label><input id="cpC" type="password" required minlength="8" autocomplete="new-password">
+   <p class="note">Si es tu primer ingreso, la contraseña actual es la temporal que te entregó HSEQ.</p>
+   <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button type="button" class="btn sec" id="mc">Cancelar</button><button class="btn" id="cpB">Guardar contraseña</button></div></form>`;
+  $('#modal').classList.add('on');const close=()=>$('#modal').classList.remove('on');$('#mx').onclick=close;$('#mc').onclick=close;
+  $('#fcp').onsubmit=async e=>{e.preventDefault();const a=$('#cpA').value,n=$('#cpN').value;
+    if(n.length<8)return toast('La contraseña nueva debe tener mínimo 8 caracteres');if(n!==$('#cpC').value)return toast('Las contraseñas nuevas no coinciden');if(n===a)return toast('La nueva debe ser diferente a la actual');
+    $('#cpB').disabled=true;
+    try{await reauthenticateWithCredential(auth.currentUser,EmailAuthProvider.credential(auth.currentUser.email,a));await updatePassword(auth.currentUser,n);close();toast('✔ Contraseña actualizada. Úsala en tu próximo ingreso')}
+    catch(err){toast(err&&String(err.code).match(/wrong-password|invalid-credential|invalid-login/)?'La contraseña actual no es correcta':errMsg(err));$('#cpB').disabled=false}};
+}
 /* ===================== LOGIN ===================== */
 function vLogin(){
   $('#main').innerHTML=`<div class="card" style="max-width:420px;margin:30px auto"><div class="center">${tito('login',110)}</div>
    <h2 class="center">Ingreso gestores HSEQ</h2><p class="sub center">Para reportar un acto o condición insegura no necesitas cuenta: escanea el QR de tu centro.</p>
    <form id="fl"><label>Correo</label><input id="lE" type="email" required autocomplete="username"><label>Contraseña</label><input id="lP" type="password" required autocomplete="current-password">
    <button class="btn" style="width:100%;margin-top:14px" id="lB">Ingresar</button></form>
-   <p class="center"><a href="#" id="lR" style="font-size:12px;color:var(--r2)">¿Olvidaste tu contraseña?</a></p></div>`;
+   <p class="center" style="margin-top:14px"><a href="#" id="lR" style="font-size:14px;font-weight:600;color:var(--r2)">¿Olvidaste tu contraseña? Recibe un enlace en tu correo</a></p>
+   <p class="note center">Escribe tu correo arriba y toca el enlace. Si no te llega, revisa la carpeta de spam o correo no deseado.</p></div>`;
   $('#fl').onsubmit=async e=>{e.preventDefault();$('#lB').disabled=true;
     try{const c=await signInWithEmailAndPassword(auth,$('#lE').value.trim(),$('#lP').value);await loadPerfil(c.user);
       if(!ST.perfil){await signOut(auth);toast('Tu usuario no está habilitado. Contacta a HSEQ corporativo');$('#lB').disabled=false;return}
       location.hash='#dashboard'}catch(err){toast(errMsg(err));$('#lB').disabled=false}};
   $('#lR').onclick=async e=>{e.preventDefault();const m=$('#lE').value.trim();if(!m)return toast('Escribe tu correo primero');
-    try{await sendPasswordResetEmail(auth,m);toast('Te enviamos un correo para restablecer la contraseña')}catch(err){toast(errMsg(err))}};
+    try{await sendPasswordResetEmail(auth,m);toast('Te enviamos un correo para restablecer la contraseña. Revisa también spam')}catch(err){toast(errMsg(err))}};
 }
 
 // Agrega al catálogo guardado los centros nuevos de la lista base y los lugares de PMI si están vacíos
