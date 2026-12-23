@@ -302,6 +302,16 @@ function cambiarClave(){
     try{await reauthenticateWithCredential(auth.currentUser,EmailAuthProvider.credential(auth.currentUser.email,a));await updatePassword(auth.currentUser,n);close();toast('✔ Contraseña actualizada. Úsala en tu próximo ingreso')}
     catch(err){toast(err&&String(err.code).match(/wrong-password|invalid-credential|invalid-login/)?'La contraseña actual no es correcta':errMsg(err));$('#cpB').disabled=false}};
 }
+function desbloquear(u){
+  $('#mbody').innerHTML=`<div class="mhead"><div><h2>🔓 Desbloquear contraseña</h2><div class="note">${esc(u.nombre||'')} · ${esc(u.email)}</div></div><button class="x" id="mx">×</button></div>
+   ${u.activo===false?`<div class="note" style="padding:10px 12px;border-radius:10px;background:#fde8e8;margin-bottom:10px">Este usuario está <b>inactivo</b>. Actívalo en <b>Editar → Activo: Sí</b> para que pueda ingresar.</div>`:''}
+   <ol style="margin:0 0 10px 18px;line-height:1.6"><li>Toca <b>Enviar enlace de desbloqueo</b>.</li><li>A <b>${esc(u.email)}</b> le llega un correo de noreply@tito-acis.firebaseapp.com (si no aparece, en <b>spam</b>).</li>
+   <li>La persona abre el enlace y crea su nueva contraseña (mínimo 8 caracteres).</li><li>Ingresa con la nueva contraseña. Esto también levanta el bloqueo por intentos fallidos.</li></ol>
+   <p class="note">Por seguridad, nadie —ni la administradora— puede ver ni escribir la contraseña de otra persona: solo ella la crea desde el enlace. El enlace vence en 1 hora; si vence, envíalo de nuevo.</p>
+   <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn sec" id="mc">Cerrar</button><button class="btn" id="dkB">Enviar enlace de desbloqueo</button></div>`;
+  $('#modal').classList.add('on');const close=()=>$('#modal').classList.remove('on');$('#mx').onclick=close;$('#mc').onclick=close;
+  $('#dkB').onclick=async()=>{$('#dkB').disabled=true;try{await sendPasswordResetEmail(auth,u.email);close();toast('✔ Enlace enviado a '+u.email+'. Pídele revisar spam')}catch(e){toast(errMsg(e));$('#dkB').disabled=false}};
+}
 /* ===================== LOGIN ===================== */
 function vLogin(){
   $('#main').innerHTML=`<div class="card" style="max-width:420px;margin:30px auto"><div class="center">${tito('login',110)}</div>
@@ -931,13 +941,13 @@ async function vUsuarios(){
   const s=await getDocs(collection(db,'usuarios'));const us=[];s.forEach(d=>us.push({uid:d.id,...d.data()}));us.sort((a,b)=>(a.nombre||'').localeCompare(b.nombre||''));
   const chips=(sel,id)=>`<div class="chips" id="${id}"><label><input type="checkbox" value="*" ${sel.includes('*')?'checked':''}> Todos (nacional)</label>${ST.cfg.centros.map(c=>`<label><input type="checkbox" value="${c.c}" ${sel.includes(c.c)?'checked':''}> ${esc(c.n)}</label>`).join('')}</div>`;
   const val=id=>[...document.querySelectorAll('#'+id+' input:checked')].map(x=>x.value);
-  $('#main').innerHTML=`<h2>Usuarios gestores</h2><p class="sub"><b>Administrador:</b> todo · <b>Gestor:</b> gestiona y cierra ACIS de sus centros · <b>Auditor HSEQ:</b> revisa reportes y aprueba o rechaza cierres de sus centros · <b>Consulta:</b> solo ve gestión y dashboard de sus centros (gerentes, directores). Los reportantes no necesitan usuario.</p>
+  $('#main').innerHTML=`<h2>Usuarios gestores</h2><p class="sub"><b>Administrador:</b> todo · <b>Gestor:</b> gestiona y cierra ACIS de sus centros · <b>Auditor HSEQ:</b> revisa reportes y aprueba o rechaza cierres de sus centros · <b>Gestor + Auditor HSEQ:</b> las dos cosas, sin auditar sus propios cierres · <b>Consulta:</b> solo ve gestión y dashboard de sus centros (gerentes, directores). Los reportantes no necesitan usuario.</p>
   <div class="card" style="margin-bottom:14px"><h3>Crear usuario</h3><div class="row"><div><label>Nombre</label><input id="uN"></div><div><label>Correo</label><input id="uE" type="email"></div>
    <div><label>Contraseña temporal (mín. 8)</label><input id="uP" type="text"></div><div><label>Rol</label><select id="uR"><option value="gestor">Gestor</option><option value="auditor">Auditor HSEQ</option><option value="gestor_auditor">Gestor + Auditor HSEQ</option><option value="consulta">Consulta</option><option value="admin">Administrador</option></select></div></div>
    <label>Centros</label>${chips([],'uC')}<div style="margin-top:12px"><button class="btn" id="uAdd">Crear usuario</button></div></div>
   <div class="card"><div class="tw"><table><thead><tr><th>Nombre</th><th>Correo</th><th>Rol</th><th>Centros</th><th>Activo</th><th></th></tr></thead><tbody>
   ${us.map(u=>`<tr><td>${esc(u.nombre)}</td><td>${esc(u.email)}</td><td>${esc(ROL_N[u.rol]||u.rol)}</td><td class="note">${(u.centros||[]).includes('*')?'Todos':(u.centros||[]).map(c=>esc(cen(c).n)).join(', ')}</td><td>${u.activo!==false?'Sí':'No'}</td>
-   <td><button class="btn sm sec" data-u="${u.uid}">Editar</button></td></tr>`).join('')||'<tr><td colspan="6" class="note">Aún no hay usuarios.</td></tr>'}</tbody></table></div></div>`;
+   <td style="white-space:nowrap"><button class="btn sm sec" data-u="${u.uid}">Editar</button> <button class="btn sm sec" data-k="${u.uid}" title="Desbloquear / restablecer contraseña">🔓 Desbloquear</button></td></tr>`).join('')||'<tr><td colspan="6" class="note">Aún no hay usuarios.</td></tr>'}</tbody></table></div></div>`;
   $('#uAdd').onclick=async()=>{const n=$('#uN').value.trim(),e=$('#uE').value.trim().toLowerCase(),p=$('#uP').value,r=$('#uR').value,cs=val('uC');
     if(!n||!e||p.length<8)return toast('Nombre, correo y contraseña (mín. 8) son obligatorios');if(r!=='admin'&&!cs.length)return toast('Asigna al menos un centro');
     $('#uAdd').disabled=true;
@@ -945,6 +955,7 @@ async function vUsuarios(){
       await setDoc(doc(db,'usuarios',uid),{nombre:n,email:e,rol:r,centros:r==='admin'?['*']:cs,activo:true,creado:serverTimestamp()});
       toast('Usuario creado. Comparte el correo y la contraseña temporal');vUsuarios()}
     catch(err){toast(err.code==='auth/email-already-in-use'?'Ese correo ya tiene cuenta':errMsg(err));$('#uAdd').disabled=false}};
+  $('#main').querySelectorAll('button[data-k]').forEach(b=>b.onclick=()=>desbloquear(us.find(x=>x.uid===b.dataset.k)));
   $('#main').querySelectorAll('button[data-u]').forEach(b=>b.onclick=()=>{const u=us.find(x=>x.uid===b.dataset.u);
     $('#mbody').innerHTML=`<div class="mhead"><h2>${esc(u.nombre)}</h2><button class="x" id="mx">×</button></div><p class="sub">${esc(u.email)}</p>
      <div class="row"><div><label>Nombre</label><input id="eN" value="${esc(u.nombre)}"></div><div><label>Rol</label><select id="eR">${Object.entries(ROL_N).map(([x,n])=>`<option value="${x}" ${x===u.rol?'selected':''}>${n}</option>`).join('')}</select></div>
