@@ -224,6 +224,7 @@ const esGes=()=>ST.perfil&&['gestor','gestor_auditor'].includes(ST.perfil.rol),e
 const isGestor=()=>ST.perfil&&(ST.perfil.rol==='admin'||esGes());
 const todos=()=>ST.perfil&&(isAdmin()||(ST.perfil.centros||[]).includes('*'));
 const misCentros=()=>todos()?ST.cfg.centros.map(c=>c.c):(ST.perfil.centros||[]);
+const verQR=()=>ST.perfil&&(ST.perfil.rol==='admin'||ST.perfil.rol==='gestor_auditor');
 const isAuditor=()=>ST.perfil&&(ST.perfil.rol==='admin'||esAud());
 const puedeAuditar=c=>isAdmin()||(esAud()&&(todos()||(ST.perfil.centros||[]).includes(c)));
 const audSt=r=>(r.audCierre&&r.audCierre.estado)||'';
@@ -260,7 +261,7 @@ function invalidar(){ST.anioCargado=null;ST.resAnio=null}
 
 /* ===================== NAVEGACIÓN ===================== */
 function nav(){
-  const items=[];if(ST.perfil){items.push(['gestion','Gestión'],['dashboard','Dashboard']);if(isAuditor())items.push(['auditoria','Auditoría']);if(isAdmin())items.push(['qr','Códigos QR'],['cierres','Cierres'],['config','Configuración'],['usuarios','Usuarios'])}
+  const items=[];if(ST.perfil){items.push(['gestion','Gestión'],['dashboard','Dashboard']);if(isAuditor())items.push(['auditoria','Auditoría']);if(verQR())items.push(['qr','Códigos QR']);if(isAdmin())items.push(['cierres','Cierres'],['config','Configuración'],['usuarios','Usuarios'])}
   const v=(location.hash.slice(1)||'').split('-')[0];
   $('#nav').innerHTML=items.map(([h,t])=>`<a href="#${h}" class="${v===h?'on':''}">${t}</a>`).join('')+
     (ST.perfil?`<span class="who">${esc(ST.perfil.nombre||ST.user.email)}</span><a id="cpw" title="Cambiar mi contraseña">🔑 Contraseña</a><a id="salir">Salir</a>`:`<a href="#login" class="${v==='login'?'on':''}">Ingresar</a>`);
@@ -281,7 +282,7 @@ async function route(){
     if(!ST.cfg)await loadCfg();
     if(ST.cfg&&isAdmin())await syncCatalogo();
     if(!ST.cfg){nav();return isAdmin()?vInit():($('#main').innerHTML=`<div class="card">El catálogo aún no está inicializado. Contacta a la administradora.</div>`)}
-    if(['qr','config','usuarios','cierres'].includes(v)&&!isAdmin()){location.hash='#dashboard';return}
+    if((['config','usuarios','cierres'].includes(v)&&!isAdmin())||(v==='qr'&&!verQR())){location.hash='#dashboard';return}
     if(v==='auditoria'&&!isAuditor()){location.hash='#dashboard';return}
     nav();
     ({gestion:vGestion,dashboard:vDashboard,qr:vQR,config:vConfig,usuarios:vUsuarios,cierres:vCierres,auditoria:vAuditoria}[v]||vDashboard)();
@@ -629,7 +630,7 @@ function charts(fil,base,yr){
 /* ===================== QR ===================== */
 const baseUrl=()=>location.origin+location.pathname;
 function vQR(){
-  const cs=ST.cfg.centros.filter(c=>c.act);
+  const mine=misCentros();const cs=ST.cfg.centros.filter(c=>c.act&&mine.includes(c.c));
   $('#main').innerHTML=`<div class="hero noprint" style="margin-bottom:12px">${tito('qr',70)}<div><h2>Códigos QR por centro de trabajo</h2><p class="sub" style="margin:0">Cada QR abre el formulario con el centro ya seleccionado. Descarga uno o imprime todos los afiches.</p></div>
    <div style="margin-left:auto"><button class="btn" id="pAll">Imprimir todos</button></div></div>
    <div class="qrg">${cs.map(c=>`<div class="qrc"><div class="n">${esc(c.n)}</div><div class="e">${esc(emp(c.e))}</div><div class="qrow"><span class="tq">${tito('qr',64,'')}</span><div class="q" id="q-${c.c}"></div></div>
