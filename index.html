@@ -145,7 +145,7 @@ const VERSION = '1.0.0';
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, signInAnonymously, onAuthStateChanged, signInWithEmailAndPassword, signOut, sendPasswordResetEmail, createUserWithEmailAndPassword, updatePassword, EmailAuthProvider, reauthenticateWithCredential } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getFirestore, doc, getDoc, getDocs, setDoc, updateDoc, collection, query, where, runTransaction, serverTimestamp, arrayUnion, writeBatch, getCountFromServer } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getFirestore, doc, getDoc, getDocs, setDoc, updateDoc, collection, query, where, runTransaction, serverTimestamp, arrayUnion, writeBatch, getCountFromServer, deleteDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 /* ===================== IMÁGENES DE TITO =====================
    Sube tus imágenes 3D a la carpeta img/ con estos nombres.
@@ -215,7 +215,7 @@ function download(name,content,type){const b=content instanceof Blob?content:new
 /* ===================== FIREBASE ===================== */
 const CONFIGURED = FIREBASE_CONFIG && FIREBASE_CONFIG.apiKey && !String(FIREBASE_CONFIG.apiKey).startsWith('PEGAR');
 let app,auth,db;
-if(CONFIGURED){app=initializeApp(FIREBASE_CONFIG);auth=getAuth(app);db=getFirestore(app)}
+if(CONFIGURED){app=initializeApp(FIREBASE_CONFIG);auth=getAuth(app);auth.languageCode='es';db=getFirestore(app)}
 
 const ST={user:null,perfil:null,cfg:null,reportes:[],anioCargado:null,cargando:false,resumen:[],resAnio:null};
 const isAdmin=()=>ST.perfil&&ST.perfil.rol==='admin';
@@ -304,20 +304,25 @@ function cambiarClave(){
     catch(err){toast(err&&String(err.code).match(/wrong-password|invalid-credential|invalid-login/)?'La contraseña actual no es correcta':errMsg(err));$('#cpB').disabled=false}};
 }
 function desbloquear(u){
+  const CON='https://console.firebase.google.com/project/tito-acis/authentication/users';
   $('#mbody').innerHTML=`<div class="mhead"><div><h2>🔓 Desbloquear contraseña</h2><div class="note">${esc(u.nombre||'')} · ${esc(u.email)}</div></div><button class="x" id="mx">×</button></div>
    ${u.activo===false?`<div class="note" style="padding:10px 12px;border-radius:10px;background:#fde8e8;margin-bottom:10px">Este usuario está <b>inactivo</b>. Actívalo en <b>Editar → Activo: Sí</b> para que pueda ingresar.</div>`:''}
-   <ol style="margin:0 0 10px 18px;line-height:1.6"><li>Toca <b>Enviar enlace de desbloqueo</b>.</li><li>A <b>${esc(u.email)}</b> le llega un correo de noreply@tito-acis.firebaseapp.com (si no aparece, en <b>spam</b>).</li>
-   <li>La persona abre el enlace y crea su nueva contraseña (mínimo 8 caracteres).</li><li>Ingresa con la nueva contraseña. Esto también levanta el bloqueo por intentos fallidos.</li></ol>
-   <p class="note">Por seguridad, nadie —ni la administradora— puede ver ni escribir la contraseña de otra persona: solo ella la crea desde el enlace. El enlace vence en 1 hora; si vence, envíalo de nuevo.</p>
-   <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn sec" id="mc">Cerrar</button><button class="btn" id="dkB">Enviar enlace de desbloqueo</button></div>`;
+   <div class="sec-t">Opción A · Enviar enlace al correo</div>
+   <p style="margin:4px 0 8px">Le llega un correo de <b>noreply@tito-acis.firebaseapp.com</b> para crear su nueva contraseña (revisar <b>spam</b> o cuarentena; vence en 1 hora).</p>
+   <div style="text-align:right"><button class="btn sec" id="dkB">Enviar enlace</button></div>
+   <div class="sec-t" style="margin-top:14px">Opción B · Si el correo no llega: asignar contraseña temporal</div>
+   <ol style="margin:4px 0 8px 18px;line-height:1.55"><li>Abre <a href="${CON}" target="_blank" rel="noopener"><b>Firebase → Authentication → Usuarios</b></a>, busca <b>${esc(u.email)}</b>, toca <b>⋮ → Borrar (o Eliminar) cuenta</b>. (Solo borra el acceso: el rol, los centros y el historial se conservan.)</li>
+   <li>Vuelve aquí, escribe la contraseña temporal y toca <b>Recrear acceso</b>.</li><li>Entrégale la contraseña temporal por un canal privado y pídele cambiarla con <b>🔑 Contraseña</b>.</li></ol>
+   <div class="row"><div><label>Contraseña temporal (mín. 8)</label><input id="dkP" type="text" autocomplete="off"></div></div>
+   <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="btn sec" id="mc">Cerrar</button><button class="btn" id="dkR">Recrear acceso</button></div>`;
   $('#modal').classList.add('on');const close=()=>$('#modal').classList.remove('on');$('#mx').onclick=close;$('#mc').onclick=close;
-  $('#dkB').onclick=async()=>{$('#dkB').disabled=true;try{await sendPasswordResetEmail(auth,u.email);close();toast('✔ Enlace enviado a '+u.email+'. Pídele revisar spam')}catch(e){toast(errMsg(e));$('#dkB').disabled=false}};
+  $('#dkB').onclick=async()=>{$('#dkB').disabled=true;try{await sendPasswordResetEmail(auth,u.email);toast('✔ Enlace enviado a '+u.email+'. Si no llega en 10 minutos, usa la opción B')}catch(e){toast(errMsg(e))}$('#dkB').disabled=false};
+  $('#dkR').onclick=async()=>{const p=$('#dkP').value;if(p.length<8)return toast('La contraseña temporal debe tener mínimo 8 caracteres');$('#dkR').disabled=true;
+    try{const sec=initializeApp(FIREBASE_CONFIG,'rec-'+Date.now());const sa=getAuth(sec);const cr=await createUserWithEmailAndPassword(sa,u.email,p);const nu=cr.user.uid;await signOut(sa);
+      const {uid,...datos}=u;await setDoc(doc(db,'usuarios',nu),{...datos,activo:true,recreado:serverTimestamp(),uidAnterior:uid});if(nu!==uid)await deleteDoc(doc(db,'usuarios',uid));
+      close();toast('✔ Acceso recreado para '+u.email+'. Entrégale la contraseña temporal');vUsuarios()}
+    catch(e){toast(e.code==='auth/email-already-in-use'?'Primero borra la cuenta en Firebase → Authentication (paso 1) y vuelve a intentarlo':errMsg(e));$('#dkR').disabled=false}};
 }
-const fotoUI=id=>`<div class="fotoUI" data-f="${id}"><div style="display:flex;gap:8px;flex-wrap:wrap"><label class="btn sm sec" style="cursor:pointer;margin:0">📷 Tomar foto<input type="file" id="${id}C" accept="image/*" capture="environment" style="display:none"></label><label class="btn sm sec" style="cursor:pointer;margin:0">🖼️ Elegir de la galería<input type="file" id="${id}" accept="image/*" style="display:none"></label></div><div class="note" id="${id}N" style="margin-top:6px">Sin foto seleccionada</div><img id="${id}P" style="display:none;max-width:160px;max-height:160px;border-radius:10px;margin-top:6px"></div>`;
-const fotoSel=id=>{const a=$('#'+id),c=$('#'+id+'C');return (c&&c.files[0])||(a&&a.files[0])||null};
-function fotoBind(id){const a=$('#'+id),c=$('#'+id+'C');if(!a)return;const on=(src,other)=>()=>{if(src.files[0])other.value='';const f=fotoSel(id);
-  $('#'+id+'N').textContent=f?('✔ '+(f.name||'foto')+' · '+Math.round(f.size/1024)+' KB'):'Sin foto seleccionada';const im=$('#'+id+'P');if(f){im.src=URL.createObjectURL(f);im.style.display='block'}else im.style.display='none'};
-  a.onchange=on(a,c);c.onchange=on(c,a)}
 /* ===================== LOGIN ===================== */
 function vLogin(){
   $('#main').innerHTML=`<div class="card" style="max-width:420px;margin:30px auto"><div class="center">${tito('login',110)}</div>
@@ -885,7 +890,7 @@ function auditarReporte(r){
     await guardarAud(r,upd,ch,close)};
 }
 function auditarCierre(r){
-  const propio=!isAdmin()&&r.audCierre&&r.audCierre.cerro===ST.user.uid;
+  const propio=!isAdmin()&&r.audCierre&&!!r.audCierre.cerro&&[ST.user.uid,ST.perfil.uidAnterior].includes(r.audCierre.cerro);
   const ed=puedeAuditar(r.centro)&&!propio;const nf=addDays(today(),ST.cfg.plazos[r.riesgo]||10);
   $('#mbody').innerHTML=`<div class="mhead"><div><h2>${r.id}</h2><div>${pill('Cerrado')} ${audBadge(r)} ${r.reaperturas?`<span class="counter bad">${r.reaperturas} reapertura(s)</span>`:''}</div></div><button class="x" id="mx">×</button></div>
    <div class="sec-t">Reporte</div>${fichaReporte(r)}
