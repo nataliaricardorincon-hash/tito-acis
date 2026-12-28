@@ -313,6 +313,11 @@ function desbloquear(u){
   $('#modal').classList.add('on');const close=()=>$('#modal').classList.remove('on');$('#mx').onclick=close;$('#mc').onclick=close;
   $('#dkB').onclick=async()=>{$('#dkB').disabled=true;try{await sendPasswordResetEmail(auth,u.email);close();toast('✔ Enlace enviado a '+u.email+'. Pídele revisar spam')}catch(e){toast(errMsg(e));$('#dkB').disabled=false}};
 }
+const fotoUI=id=>`<div class="fotoUI" data-f="${id}"><div style="display:flex;gap:8px;flex-wrap:wrap"><label class="btn sm sec" style="cursor:pointer;margin:0">📷 Tomar foto<input type="file" id="${id}C" accept="image/*" capture="environment" style="display:none"></label><label class="btn sm sec" style="cursor:pointer;margin:0">🖼️ Elegir de la galería<input type="file" id="${id}" accept="image/*" style="display:none"></label></div><div class="note" id="${id}N" style="margin-top:6px">Sin foto seleccionada</div><img id="${id}P" style="display:none;max-width:160px;max-height:160px;border-radius:10px;margin-top:6px"></div>`;
+const fotoSel=id=>{const a=$('#'+id),c=$('#'+id+'C');return (c&&c.files[0])||(a&&a.files[0])||null};
+function fotoBind(id){const a=$('#'+id),c=$('#'+id+'C');if(!a)return;const on=(src,other)=>()=>{if(src.files[0])other.value='';const f=fotoSel(id);
+  $('#'+id+'N').textContent=f?('✔ '+(f.name||'foto')+' · '+Math.round(f.size/1024)+' KB'):'Sin foto seleccionada';const im=$('#'+id+'P');if(f){im.src=URL.createObjectURL(f);im.style.display='block'}else im.style.display='none'};
+  a.onchange=on(a,c);c.onchange=on(c,a)}
 /* ===================== LOGIN ===================== */
 function vLogin(){
   $('#main').innerHTML=`<div class="card" style="max-width:420px;margin:30px auto"><div class="center">${tito('login',110)}</div>
@@ -373,7 +378,7 @@ function vReportar(code){
     <div class="opts" id="segRiesgo">${RIESGOS.map(r=>`<button type="button" data-v="${r.v}" class="opt"><div class="ot">${r.i} ${r.v}</div><div class="od">${r.d}</div><div class="oe">Ejemplos: ${r.e}</div></button>`).join('')}</div>
     <div class="hint">¿Dudas entre dos niveles? Elige el más alto. Si es <b>Alto</b>, además de reportar avisa de inmediato a tu supervisor o al HSEQ del centro.</div>
     <label>¿Se tomó alguna medida inmediata? (opcional)</label><input id="fMed" maxlength="300" placeholder="Ej.: Se aisló el área, se avisó al supervisor">
-    <label>Foto (opcional)</label><input type="file" id="fFoto" accept="image/*" capture="environment">
+    <label>Foto (opcional)</label>${fotoUI('fFoto')}
     <label>¿Cuál es tu relación con ANAVA? (vínculo) *</label>
     <div class="hint" style="margin-top:0">Nos ayuda a saber quién reporta y a quién involucrar en la solución. No afecta tu anonimato.</div>
     <div class="opts" id="segVin">${VINCULOS.map(r=>`<button type="button" data-v="${r.v}" class="opt"><div class="ot">${r.i} ${r.v}</div><div class="od">${r.d}</div></button>`).join('')}</div>
@@ -385,6 +390,7 @@ function vReportar(code){
   $('#fCat').onchange=()=>{const d=CAT_DESC[$('#fCat').value];$('#hCat').innerHTML=d?'ℹ️ '+esc(d):''};
   const fillAreas=cc=>{const as=cc?areasDe(cc):[];$('#fArea').innerHTML=`<option value="">${cc?'Selecciona…':'Primero elige el centro'}</option>`+as.map(a=>`<option>${esc(a)}</option>`).join('')+(cc?'<option value="Otro">Otro (descríbelo)</option>':'')};
   fillAreas(c?c.c:'');if(!c)$('#fCentro').onchange=()=>fillAreas($('#fCentro').value);
+  fotoBind('fFoto');
   $('#fArea').onchange=()=>{const o=$('#fArea').value==='Otro';$('#lDet').textContent=o?'¿Cuál lugar? *':'¿Dónde exactamente se generó? *'};
   $('#frm').onsubmit=async e=>{e.preventDefault();
     if(!form.tipo)return toast('Selecciona si es acto o condición');if(!form.riesgo)return toast('Selecciona el nivel de peligro');
@@ -396,7 +402,7 @@ function vReportar(code){
     $('#fB').disabled=true;$('#fB').textContent='Enviando…';
     try{
       await ensureAuth();
-      const f=today(),y=f.slice(0,4),now=new Date();const foto=await compress($('#fFoto').files[0]);
+      const f=today(),y=f.slice(0,4),now=new Date();const foto=await compress(fotoSel('fFoto'));
       const cx=cen(cc);let id='';
       await runTransaction(db,async tx=>{
         const cref=doc(db,'contadores',`${cc}-${y}`);const s=await tx.get(cref);const n=(s.exists()?s.data().n:0)+1;
@@ -492,7 +498,7 @@ async function detalle(id){
     <div><label>Verificado por (HSEQ)</label><input id="dV" value="${esc(r.verificado)}" ${dis}></div>
     <div><label>¿Acción eficaz?</label><select id="dEf" ${dis}><option value="">—</option>${['Sí','No'].map(x=>`<option ${x===r.eficaz?'selected':''}>${x}</option>`).join('')}</select></div></div>
     <label>Descripción del cierre / evidencia</label><textarea id="dCD" ${dis}>${esc(r.cierreDesc)}</textarea>
-    ${ed?'<label>Foto de evidencia de cierre</label><input type="file" id="dCF" accept="image/*" capture="environment">':''}
+    ${ed?'<label>Foto de evidencia de cierre</label>'+fotoUI('dCF'):''}
     <div id="fotoC">${r.tieneFotoCierre?'<div class="note">Cargando evidencia…</div>':''}</div>
    </div>
    <div class="sec-t">Trazabilidad</div><div class="note">${(r.hist||[]).map(h=>`${fmt(h.f)} · ${esc(h.t)}${h.u?' · '+esc(h.u):''}`).join('<br>')}</div>
@@ -502,6 +508,7 @@ async function detalle(id){
   const foto=async(sfx,el)=>{try{const s=await getDoc(doc(db,'fotos',id+sfx));$(el).innerHTML=s.exists()?`<img class="ph" src="${s.data().data}" alt="Foto">`:''}catch(e){$(el).innerHTML=''}};
   if(r.tieneFoto)foto('_r','#fotoR');if(r.tieneFotoCierre)foto('_c','#fotoC');
   if(!ed)return;
+  fotoBind('dCF');
   $('#dE').onchange=()=>{$('#cierreBox').classList.toggle('hidden',$('#dE').value!=='Cerrado');$('#anulaBox').classList.toggle('hidden',$('#dE').value!=='Anulado')};
   $('#ms').onclick=async()=>{const ne=$('#dE').value;
     if(ne==='Cerrado'&&(!$('#dCD').value.trim()||!$('#dV').value.trim()))return toast('Para cerrar: describe la evidencia y quién verificó');
@@ -517,7 +524,7 @@ async function detalle(id){
     if(r.estado!==ne)ch.push('Estado: '+ne);if(r.accion!==upd.accion)ch.push('Acción actualizada');if(!ch.length)ch.push('Actualización');
     const h={f:today(),t:ch.join(' · '),u:ST.perfil.nombre||ST.user.email};
     try{
-      const fileC=$('#dCF')&&$('#dCF').files[0];
+      const fileC=fotoSel('dCF');
       if(ne==='Cerrado'&&fileC){const data=await compress(fileC);if(data){await setDoc(doc(db,'fotos',id+'_c'),{reporte:id,data});upd.tieneFotoCierre=true}}
       await updateDoc(doc(db,'reportes',id),{...upd,hist:arrayUnion(h),actualizado:serverTimestamp()});
       Object.assign(r,upd);r.hist=[...(r.hist||[]),h];close();toast('Reporte actualizado');tabla();
